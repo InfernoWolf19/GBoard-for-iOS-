@@ -1,0 +1,16 @@
+name: SDK dump
+on:
+  push:
+    paths: [".github/workflows/probe.yml"]
+jobs:
+  dump:
+    runs-on: macos-latest
+    steps:
+      - run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir out
+          cp "$SDK/System/Library/Frameworks/FoundationModels.framework/Modules/FoundationModels.swiftmodule/arm64e-apple-ios.swiftinterface" out/FoundationModels.swiftinterface
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fm-interface
+          path: out/
