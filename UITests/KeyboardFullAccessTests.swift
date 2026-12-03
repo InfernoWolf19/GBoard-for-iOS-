@@ -12,10 +12,17 @@ final class EnableFullAccessViaSettingsTests: XCTestCase {
         s.dump("hierarchy-fullaccess-page")
         let toggle = s.settings.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow Full Access")).firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "'Allow Full Access' switch not found (see hierarchy attachment)")
-        toggle.tap()
-        // iOS asks for confirmation.
-        let allow = s.settings.alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 6) { allow.tap() } else { s.snap("fullaccess-no-alert") }
+        // The matched Switch is the whole row; the real UISwitch sits at its trailing edge. Tapping the row centre does nothing.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        // iOS asks for confirmation ("Allow Full Access for OpenBoard?").
+        let alert = s.settings.alerts.firstMatch
+        if alert.waitForExistence(timeout: 6) {
+            s.snap("fullaccess-alert")
+            s.dump("hierarchy-fullaccess-alert")
+            alert.buttons["Allow"].firstMatch.tap()
+        } else {
+            s.snap("fullaccess-no-alert")
+        }
         Thread.sleep(forTimeInterval: 1.5)
         s.snap("fullaccess-1-after")
         s.dump("hierarchy-fullaccess-after")

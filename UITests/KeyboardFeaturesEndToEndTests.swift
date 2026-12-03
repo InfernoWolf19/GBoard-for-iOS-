@@ -63,7 +63,12 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
             XCTAssertTrue(element(ids: ["ob-tool-\(tool)"]).waitForExistence(timeout: 5), "tool \(tool) missing")
         }
         shot("11-toolbar-open")
-        tapID("ob-toolbar-toggle")
+        // While open, the chevron is rotated by a view transform and XCUITest/VoiceOver see its accessibility frame as
+        // {0,0,36,44} (verified from the hierarchy dump), so tap where it really is: left of the first tool button.
+        let toggle = element(ids: ["ob-toolbar-toggle"])
+        note("toggle-frame-while-open", "label=\(toggle.label) frame=\(toggle.frame)")
+        let first = element(ids: ["ob-tool-clipboard"]).frame
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.minX / 2, dy: first.midY)).tap()
         XCTAssertTrue(element(ids: ["ob-suggestion-0"]).waitForExistence(timeout: 5), "suggestions did not return after closing the toolbar")
     }
 

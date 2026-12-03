@@ -15,6 +15,9 @@ DD="$PWD/build-e2e"
 KB_ID="com.example.openboard.keyboard"
 APP_ID="com.example.openboard"
 mkdir -p "$OUT"
+# Ad-hoc sign (identity "-") so the entitlements (App Group!) are embedded in the simulator binaries. With
+# CODE_SIGNING_ALLOWED=NO they are stripped and app/keyboard would each get a private UserDefaults.
+SIGN=(CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES)
 log() { echo "[e2e $(date +%H:%M:%S)] $*"; }
 
 # ---------------------------------------------------------------- 1. build
@@ -22,12 +25,12 @@ log "building for testing"
 set -o pipefail
 xcodebuild build-for-testing -project OpenBoard.xcodeproj -scheme OpenBoardUI \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DD" \
-  CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$OUT/build.log" | tail -n 5
+  "${SIGN[@]}" 2>&1 | tee "$OUT/build.log" | tail -n 5
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then log "BUILD FAILED"; grep -E "error:" "$OUT/build.log" | sort -u | head -30; exit 1; fi
 APP="$DD/Build/Products/Debug-iphonesimulator/OpenBoard.app"
 [ -d "$APP/PlugIns/OpenBoardKeyboard.appex" ] || { log "keyboard extension is not embedded in $APP"; ls "$APP" "$APP/PlugIns"; exit 1; }
 
-# Entitlements really present in the built binaries (App Group sharing depends on them; CODE_SIGNING_ALLOWED=NO may strip them).
+# Entitlements really present in the built binaries (App Group sharing depends on them).
 {
   for b in "$APP" "$APP/PlugIns/OpenBoardKeyboard.appex"; do
     echo "== codesign -d --entitlements for $b"
@@ -106,7 +109,7 @@ run_tests() { # $1 = result bundle name, rest = extra xcodebuild args
   xcodebuild test-without-building -project OpenBoard.xcodeproj -scheme OpenBoardUI \
     -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DD" \
     -resultBundlePath "$OUT/$name.xcresult" -parallel-testing-enabled NO \
-    CODE_SIGNING_ALLOWED=NO "$@" 2>&1 | tee "$OUT/$name.log" | grep -E "Test Case|error:|Executed|TEST (SUCCEEDED|FAILED)|XCTAssert" | tail -n 60
+    "${SIGN[@]}" "$@" 2>&1 | tee "$OUT/$name.log" | grep -E "Test Case|error:|Executed|TEST (SUCCEEDED|FAILED)|XCTAssert" | tail -n 60
   return "${PIPESTATUS[0]}"
 }
 
