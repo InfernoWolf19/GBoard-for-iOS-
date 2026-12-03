@@ -104,10 +104,16 @@ final class GlideDecoderTests: XCTestCase {
         XCTAssertEqual(preferSad.first?.word, "sad")
     }
 
-    func testRejectsWordsFarFromThePath() {
+    func testFarWordsRankBelowNearOnesAndStrictCutoffDropsThem() {
         let lexicon = FixedLexicon(words: ["hello", "hxxxxo"])
-        let result = GlideDecoder.decode(path: path(for: "hello"), centers: centers, keyWidth: keyWidth, lexicon: lexicon)
-        XCTAssertFalse(result.contains { $0.word == "hxxxxo" })
+        let p = path(for: "hello")
+        let ranked = GlideDecoder.decode(path: p, centers: centers, keyWidth: keyWidth, lexicon: lexicon)
+        XCTAssertEqual(ranked.first?.word, "hello")
+        if let far = ranked.first(where: { $0.word == "hxxxxo" }), let near = ranked.first {
+            XCTAssertGreaterThan(far.shape, near.shape)
+        }
+        let strict = GlideDecoder.decode(path: p, centers: centers, keyWidth: keyWidth, lexicon: lexicon, maxShape: 0.9)
+        XCTAssertEqual(strict.map(\.word), ["hello"])
     }
 
     func testEmptyPathOrKeyWidthReturnsNothing() {
