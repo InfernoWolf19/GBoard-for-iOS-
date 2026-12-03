@@ -53,7 +53,14 @@ final class ClipboardPanelTests: XCTestCase {
         panel.apply(theme: .light)
         window = panelWindow(panel)
         panel.prepareForDisplay(hasFullAccess: true, hasNewClipboardText: false)
+        settle()
+    }
+
+    /// Forces the table to create its visible cells.
+    private func settle() {
         panel.layoutIfNeeded()
+        panel.table.setNeedsLayout()
+        panel.table.layoutIfNeeded()
     }
 
     private func rowCount() -> Int { panel.table.numberOfRows(inSection: 0) }
@@ -66,16 +73,18 @@ final class ClipboardPanelTests: XCTestCase {
     }
 
     func testPinButtonPinsAndMovesTheClipToTheTop() throws {
+        settle()
         let pin = try XCTUnwrap(descendant("ob-clip-pin-2", in: panel) as? UIButton) // "third"
         pin.obFire(.touchUpInside)
         XCTAssertEqual(store.displayItems().first?.text, "third")
         XCTAssertTrue(store.displayItems().first!.pinned)
-        panel.layoutIfNeeded()
+        settle()
         XCTAssertEqual(panel.table.numberOfRows(inSection: 0), 3)
         XCTAssertEqual(try XCTUnwrap(descendant("ob-clip-pin-0", in: panel) as? UIButton).accessibilityLabel, "Unpin")
     }
 
     func testDeleteButtonRemovesTheClip() throws {
+        settle()
         let del = try XCTUnwrap(descendant("ob-clip-delete-0", in: panel) as? UIButton)
         del.obFire(.touchUpInside)
         XCTAssertEqual(store.items.map(\.text), ["second", "third"])
@@ -158,6 +167,7 @@ final class ClipboardPanelTests: XCTestCase {
     }
 
     func testRowsFillTheWidthAndFitInsideThePanel() throws {
+        settle()
         let cell = try XCTUnwrap(descendant("ob-clip-row-0", in: panel))
         let f = cell.convert(cell.bounds, to: panel)
         XCTAssertEqual(f.width, panel.bounds.width, accuracy: 0.5)
