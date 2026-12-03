@@ -390,27 +390,31 @@ final class NgramModel {
                       limit: Int = 10) -> [(word: String, cost: Double, logProb: Double)] {
         let t = Array(typed.lowercased().utf8)
         guard t.count >= 2, t.count <= 24, t.allSatisfy({ ($0 >= 97 && $0 <= 122) || $0 == 39 }) else { return [] }
-        return data.withUnsafeBytes { p in
-            var ranges: [Range<Int>] = [prefixRange(p, [t[0]])]
-            if includeAdjacentFirstLetter, let adj = NgramModel.adjacentLetters[t[0]] {
-                for a in adj { ranges.append(prefixRange(p, [a])) }
-            }
-            if t[0] != t[1] { ranges.append(prefixRange(p, [t[1], t[0]])) }
-            var r2 = [Double](repeating: 0, count: 40)
-            var r1 = r2, r0 = r2
-            var found: [(id: Int, cost: Double, rank: Double)] = []
-            for range in ranges {
-                for id in range where id > 0 {
-                    let s = span(p, id)
-                    let m = s.end - s.start
-                    if m < 1 || abs(m - t.count) > 2 { continue }
-                    guard let cost = NgramModel.weightedDistance(t, p, s.start, m, maxCost, &r2, &r1, &r0) else { continue }
-                    let rank = -Double(unigramQ(p, id)) / layout.quant - 2.0 * cost
-                    found.append((id, cost, rank))
+        let rows = UnsafeMutablePointer<Double>.allocate(capacity: 3 * 48)
+        defer { rows.deallocate() }
+        return t.withUnsafeBufferPointer { tb in
+            NgramModel.subCosts.withUnsafeBufferPointer { sc in
+                data.withUnsafeBytes { p -> [(word: String, cost: Double, logProb: Double)] in
+                    var ranges: [Range<Int>] = [prefixRange(p, [t[0]])]
+                    if includeAdjacentFirstLetter, let adj = NgramModel.adjacentLetters[t[0]] {
+                        for a in adj { ranges.append(prefixRange(p, [a])) }
+                    }
+                    if t[0] != t[1] { ranges.append(prefixRange(p, [t[1], t[0]])) }
+                    var found: [(id: Int, cost: Double, rank: Double)] = []
+                    for range in ranges {
+                        for id in range where id > 0 {
+                            let s = span(p, id)
+                            let m = s.end - s.start
+                            if m < 1 || abs(m - tb.count) > 2 { continue }
+                            guard let cost = NgramModel.weightedDistance(tb.baseAddress!, tb.count, p, s.start, m, maxCost, sc.baseAddress!, rows) else { continue }
+                            let rank = -Double(unigramQ(p, id)) / layout.quant - 2.0 * cost
+                            found.append((id, cost, rank))
+                        }
+                    }
+                    found.sort { $0.rank != $1.rank ? $0.rank > $1.rank : $0.id < $1.id }
+                    return found.prefix(limit).map { (word: word(p, $0.id), cost: $0.cost, logProb: -Double(unigramQ(p, $0.id)) / layout.quant) }
                 }
             }
-            found.sort { $0.rank != $1.rank ? $0.rank > $1.rank : $0.id < $1.id }
-            return found.prefix(limit).map { (word: word(p, $0.id), cost: $0.cost, logProb: -Double(unigramQ(p, $0.id)) / layout.quant) }
         }
     }
 
@@ -439,20 +443,21 @@ final class NgramModel {
     @inline(__always) private static func letterIndex(_ b: UInt8) -> Int { b == 39 ? 26 : Int(b) - 97 }
 
     /// Same recurrence as `EditDistance.cost` (typed vs intended) with early exit once the cost cannot get below `maxCost`.
-    private static func weightedDistance(_ a: [UInt8], _ p: UnsafeRawBufferPointer, _ start: Int, _ m: Int, _ maxCost: Double,
-                                         _ r2: inout [Double], _ r1: inout [Double], _ r0: inout [Double]) -> Double? {
-        let n = a.count
+    /// `rows` is scratch space for three rows of 48 doubles.
+    private static func weightedDistance(_ a: UnsafePointer<UInt8>, _ n: Int, _ p: UnsafeRawBufferPointer, _ start: Int, _ m: Int,
+                                         _ maxCost: Double, _ sub: UnsafePointer<Double>, _ rows: UnsafeMutablePointer<Double>) -> Double? {
+        var r2 = rows, r1 = rows + 48, r0 = rows + 96
         for j in 0...m { r1[j] = Double(j) }
         var prevMin = 0.0
         for i in 1...n {
             r0[0] = Double(i)
             var rowMin = r0[0]
             let ai = a[i - 1]
-            let aIdx = letterIndex(ai)
+            let aIdx = letterIndex(ai) * 27
             let extra = (i >= 2 && ai == a[i - 2]) ? 0.7 : 1.0
             for j in 1...m {
                 let bj = p[start + j - 1]
-                var best = r1[j - 1] + subCosts[aIdx * 27 + letterIndex(bj)]
+                var best = r1[j - 1] + sub[aIdx + letterIndex(bj)]
                 let del = r1[j] + extra
                 if del < best { best = del }
                 let ins = r0[j - 1] + 1.0
