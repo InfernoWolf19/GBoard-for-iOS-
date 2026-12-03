@@ -16,19 +16,53 @@ final class IntelligenceRouter {
     static let failureLimit = 3
     static let cooldown: TimeInterval = 300
 
-    init(local: LocalEngine) { self.local = local }
+    /// Live health of the Apple-model tier (latency, failures, last error): show `status.summary(...)` in settings.
+    let status = AIStatus()
+    private let availabilityProvider: () -> AIAvailability
+    private var cachedAvailability: (value: AIAvailability, at: Date)?
+    private let backend: AIBackend
+
+    /// The scheduler every AI request should go through (single in-flight, debounced, cached, backoff).
+    /// Gated by `aiUsable`, so settings and the circuit breaker are always honoured.
+    private(set) lazy var scheduler: AIScheduler = AIScheduler(
+        status: status,
+        gate: { [weak self] in self?.aiUsable ?? false },
+        onSuccess: { [weak self] _ in self?.recordSuccess() },
+        onFailure: { [weak self] error in self?.recordFailure(error) },
+        backend: backend)
+
+    init(local: LocalEngine,
+         availability: @escaping () -> AIAvailability = { AppleIntelligence.availability },
+         backend: @escaping AIBackend = AppleIntelligence.backend) {
+        self.local = local
+        self.availabilityProvider = availability
+        self.backend = backend
+    }
 
     var aiEnabledBySettings: Bool { settings.aiMode == .auto }
 
-    var aiUsable: Bool {
-        aiEnabledBySettings && Date() >= disabledUntil && AppleIntelligence.availability == .available
+    /// Availability, re-read at most every 2 s (it is queried on every keystroke).
+    var currentAvailability: AIAvailability {
+        let now = Date()
+        if let c = cachedAvailability, now.timeIntervalSince(c.at) < 2 { return c.value }
+        let v = availabilityProvider()
+        cachedAvailability = (v, now)
+        return v
     }
+
+    var aiUsable: Bool {
+        aiEnabledBySettings && Date() >= disabledUntil && currentAvailability == .available
+    }
+
+    /// One-line status for UI, e.g. "Apple model: available, median 420 ms, last error none".
+    var aiStatusSummary: String { status.summary(availability: currentAvailability) }
 
     // MARK: - Failure tracking
 
     func recordSuccess() { consecutiveFailures = 0; lastError = nil }
 
     func recordFailure(_ error: Error, now: Date = Date()) {
+        if case AIError.benign = error { return }   // the model declined one input; it is not unhealthy
         lastError = "\(error)"
         consecutiveFailures += 1
         if consecutiveFailures >= Self.failureLimit {
@@ -37,7 +71,61 @@ final class IntelligenceRouter {
         }
     }
 
-    // MARK: - Tier 1 calls
+    // MARK: - Scheduled (non-blocking) tier 1 calls
+
+    /// Asks the model for next-word candidates without ever blocking typing. `deliver` gets the merged list
+    /// (AI first, then `local`) possibly several times (streamed partials, then final); it is never called for text
+    /// that has changed (`stillValid` is re-checked) or after `cancelAI()`. Show `local` yourself BEFORE calling this.
+    /// Returns what the scheduler did with the request.
+    @discardableResult
+    func requestSuggestions(contextText: String, prefix: String, local localList: [String],
+                            hint: AIFieldHint = .general, trigger: AITrigger,
+                            stillValid: @escaping @MainActor () -> Bool = { true },
+                            deliver: @escaping @MainActor ([String]) -> Void) -> AIScheduler.Disposition {
+        let req = AIRequest(kind: .nextWord, context: contextText, prefix: prefix, hint: hint)
+        return scheduler.request(req, trigger: trigger, stillValid: stillValid) { result in
+            let merged = Self.merge(ai: result.candidates, local: localList, prefix: prefix, limit: 3)
+            if !merged.isEmpty { deliver(merged) }
+        }
+    }
+
+    /// Context-aware real-word check (their/there) via the scheduler. `deliver` receives a single replacement word.
+    @discardableResult
+    func requestVerify(word: String, contextText: String, hint: AIFieldHint = .general,
+                       stillValid: @escaping @MainActor () -> Bool = { true },
+                       deliver: @escaping @MainActor (String) -> Void) -> AIScheduler.Disposition {
+        let req = AIRequest(kind: .verifyWord, context: contextText, prefix: word, hint: hint)
+        return scheduler.request(req, trigger: .wordBoundary, stillValid: stillValid) { result in
+            guard result.isFinal, let fixed = result.candidates.first else { return }
+            let trimmed = fixed.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard Self.isPlainWord(trimmed), trimmed.lowercased() != word.lowercased() else { return }
+            deliver(TypingLogic.matchCase(of: word, for: trimmed))
+        }
+    }
+
+    /// Sentence-level proofreading. `deliver` receives only the low-risk word-level edits (ranges against `sentence`);
+    /// apply them with `SmartFix.apply` and keep the returned inverse for undo. Nothing is delivered if the filter
+    /// rejects the rewrite or finds nothing to change.
+    @discardableResult
+    func requestSmartFix(sentence: String, contextText: String = "", hint: AIFieldHint = .general,
+                         trigger: AITrigger = .sentenceEnd,
+                         stillValid: @escaping @MainActor () -> Bool = { true },
+                         deliver: @escaping @MainActor (SmartFixPlan) -> Void) -> AIScheduler.Disposition {
+        let req = AIRequest(kind: .smartFix, context: contextText, prefix: sentence, hint: hint)
+        return scheduler.request(req, trigger: trigger, stillValid: stillValid) { result in
+            guard result.isFinal, let fixed = result.candidates.first else { return }
+            let plan = SmartFix.plan(original: sentence, corrected: fixed)
+            if !plan.isEmpty { deliver(plan) }
+        }
+    }
+
+    /// Cancels pending/in-flight AI work and drops its result (call on cursor moves / field changes).
+    func cancelAI() { scheduler.invalidate() }
+
+    /// Warm the model when the keyboard appears.
+    func prewarmAI() { if aiUsable { AppleIntelligence.prewarm() } }
+
+    // MARK: - Tier 1 calls (legacy, awaitable)
 
     /// Merged suggestions: AI first (context-aware), then local, de-duplicated.
     func aiSuggestions(contextText: String, prefix: String, local localList: [String], limit: Int = 3) async -> [String]? {

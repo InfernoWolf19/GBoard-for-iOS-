@@ -59,4 +59,77 @@ final class RouterTests: XCTestCase {
         let ok = try? await withTimeout(1) { 42 }
         XCTAssertEqual(ok, 42)
     }
+
+    // MARK: - Scheduler integration (fake backend, real clock, tiny delays)
+
+    private func makeFakeRouter(available: AIAvailability = .available,
+                                backend: @escaping AIBackend) -> IntelligenceRouter {
+        IntelligenceRouter(local: LocalEngine(spell: FakeSpell(dictionary: ["the"]), user: UserLanguageModel(fileURL: nil)),
+                           availability: { available }, backend: backend)
+    }
+
+    private func waitUntil(_ timeout: TimeInterval = 2, _ cond: () -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while !cond(), Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+    }
+
+    func testRequestSuggestionsMergesAIFirstThenLocal() async {
+        let r = makeFakeRouter { _, _ in ["hello", "help"] }
+        var got: [[String]] = []
+        let d = r.requestSuggestions(contextText: "say", prefix: "hel", local: ["helmet"], trigger: .wordBoundary) { got.append($0) }
+        XCTAssertEqual(d, .scheduled)
+        await waitUntil { !got.isEmpty }
+        XCTAssertEqual(got.last, ["hello", "help", "helmet"])
+        XCTAssertEqual(r.status.snapshot.successes, 1)
+        XCTAssertEqual(r.consecutiveFailures, 0)
+    }
+
+    func testRequestSuggestionsDisabledWhenAIOffOrUnavailable() {
+        let off = makeFakeRouter { _, _ in ["x"] }
+        off.settings.aiMode = .off
+        XCTAssertEqual(off.requestSuggestions(contextText: "a", prefix: "b", local: [], trigger: .idle) { _ in }, .disabled)
+        let unavailable = makeFakeRouter(available: .unsupportedOS) { _, _ in ["x"] }
+        XCTAssertEqual(unavailable.requestSuggestions(contextText: "a", prefix: "b", local: [], trigger: .idle) { _ in }, .disabled)
+        XCTAssertFalse(unavailable.aiUsable)
+    }
+
+    func testSchedulerFailuresFeedTheCircuitBreakerButBenignDoNot() async {
+        let r = makeFakeRouter { _, _ in throw AIError.failed("x") }
+        r.requestSuggestions(contextText: "a", prefix: "", local: [], trigger: .wordBoundary) { _ in }
+        await waitUntil { r.consecutiveFailures > 0 }
+        XCTAssertEqual(r.consecutiveFailures, 1)
+        XCTAssertNotNil(r.lastError)
+
+        let b = makeFakeRouter { _, _ in throw AIError.benign("guardrail") }
+        b.requestSuggestions(contextText: "a", prefix: "", local: [], trigger: .wordBoundary) { _ in }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(b.consecutiveFailures, 0)
+        b.recordFailure(AIError.benign("x"))
+        XCTAssertEqual(b.consecutiveFailures, 0)
+    }
+
+    func testRequestVerifyOnlyDeliversRealDifferentWordWithCase() async {
+        let r = makeFakeRouter { req, _ in [req.prefix == "There" ? "Their" : req.prefix] }
+        var fixed: [String] = []
+        r.requestVerify(word: "There", contextText: "I lost") { fixed.append($0) }
+        await waitUntil { !fixed.isEmpty }
+        XCTAssertEqual(fixed, ["Their"])
+        var none: [String] = []
+        r.requestVerify(word: "fine", contextText: "all") { none.append($0) }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(none.isEmpty)
+    }
+
+    func testRequestSmartFixDeliversOnlySafePlan() async {
+        let r = makeFakeRouter { _, _ in ["I can't believe the weather"] }
+        var plans: [SmartFixPlan] = []
+        r.requestSmartFix(sentence: "I cant belive teh weather", trigger: .sentenceEnd) { plans.append($0) }
+        await waitUntil { !plans.isEmpty }
+        XCTAssertEqual(plans.first?.safeEdits.count, 3)
+    }
+
+    func testAIStatusSummaryReflectsAvailability() {
+        let r = makeFakeRouter(available: .unavailable("modelNotReady")) { _, _ in [] }
+        XCTAssertTrue(r.aiStatusSummary.contains("unavailable (modelNotReady)"))
+    }
 }
