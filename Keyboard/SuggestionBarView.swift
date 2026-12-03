@@ -6,6 +6,7 @@ protocol SuggestionBarDelegate: AnyObject {
 
 final class SuggestionBarView: UIView {
     weak var delegate: SuggestionBarDelegate?
+    var onDiagnostics: (() -> Void)?
     private let stack = UIStackView()
     private var buttons: [UIButton] = []
 
@@ -19,7 +20,19 @@ final class SuggestionBarView: UIView {
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44),
+        ])
+        let diag = UIButton(type: .system)
+        diag.setTitle("🧪", for: .normal)
+        diag.accessibilityLabel = "Run AI diagnostics"
+        diag.addTarget(self, action: #selector(diagTapped), for: .touchUpInside)
+        diag.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(diag)
+        NSLayoutConstraint.activate([
+            diag.topAnchor.constraint(equalTo: topAnchor),
+            diag.bottomAnchor.constraint(equalTo: bottomAnchor),
+            diag.trailingAnchor.constraint(equalTo: trailingAnchor),
+            diag.widthAnchor.constraint(equalToConstant: 44),
         ])
         for _ in 0..<3 {
             let b = UIButton(type: .system)
@@ -41,6 +54,8 @@ final class SuggestionBarView: UIView {
             b.isEnabled = title != nil
         }
     }
+
+    @objc private func diagTapped() { onDiagnostics?() }
 
     @objc private func tapped(_ sender: UIButton) {
         guard let title = sender.title(for: .normal), !title.isEmpty else { return }

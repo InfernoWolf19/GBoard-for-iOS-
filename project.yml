@@ -13,7 +13,7 @@ targets:
   OpenBoard:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     dependencies:
       - target: OpenBoardKeyboard
     info:

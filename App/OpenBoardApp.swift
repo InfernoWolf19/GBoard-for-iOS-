@@ -9,6 +9,7 @@ struct OpenBoardApp: App {
 
 struct SetupView: View {
     @State private var text = ""
+    @State private var probeResult = "Not run yet"
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,13 @@ struct SetupView: View {
                             UIApplication.shared.open(url)
                         }
                     }
+                }
+                Section("Apple on-device model") {
+                    Button("Run model probe (host app)") {
+                        probeResult = "Running…"
+                        Task { probeResult = await AppleModelProbe.run(process: "app") }
+                    }
+                    Text(probeResult).font(.footnote).textSelection(.enabled)
                 }
                 Section("Try it") {
                     TextField("Type here…", text: $text, axis: .vertical)

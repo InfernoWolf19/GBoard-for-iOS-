@@ -54,4 +54,9 @@ final class TypingLogicTests: XCTestCase {
         XCTAssertNil(engine.correction(for: "hello"))
         XCTAssertNil(engine.correction(for: "it"))
     }
+
+    func testProbeReturnsStatusWithoutCrashing() async {
+        let result = await AppleModelProbe.run(process: "test")
+        XCTAssertTrue(result.hasPrefix("[test]"))
+    }
 }

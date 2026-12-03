@@ -12,6 +12,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         super.viewDidLoad()
         keyboardView.delegate = self
         suggestionBar.delegate = self
+        suggestionBar.onDiagnostics = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                let result = await AppleModelProbe.run(process: "keyboard")
+                self.textDocumentProxy.insertText(result)
+            }
+        }
 
         let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView])
         stack.axis = .vertical
