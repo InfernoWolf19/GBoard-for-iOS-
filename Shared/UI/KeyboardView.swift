@@ -33,14 +33,25 @@ final class KeyboardView: UIView {
     var topOverflowAllowance: CGFloat = 0
     var forceFullWidth = false { didSet { if forceFullWidth != oldValue { updateWidthConstraints() } } }
 
-    private(set) var letterKeyCenters: [String: CGPoint] = [:]
-    private(set) var measuredKeyWidth: CGFloat = 0
-    var keyWidthEstimate: CGFloat { measuredKeyWidth > 0 ? measuredKeyWidth : bounds.width / 10.8 }
+    /// Centre of each letter key in this view's coordinates (used by glide typing).
+    var letterKeyCenters: [String: CGPoint] {
+        var centers: [String: CGPoint] = [:]
+        for (key, rect) in keyFrames() {
+            guard case .character(let c) = key.action, key.isLetter, rect.width > 0 else { continue }
+            centers[c.lowercased()] = CGPoint(x: rect.midX, y: rect.midY)
+        }
+        return centers
+    }
+
+    /// Average letter-key cell width, measured from the laid-out keys.
+    var keyWidthEstimate: CGFloat {
+        let widths = keyFrames().filter { $0.0.isLetter && $0.1.width > 0 }.map { $0.1.width }
+        return widths.isEmpty ? bounds.width / 10.8 : widths.reduce(0, +) / CGFloat(widths.count)
+    }
 
     // Layout
     private let rowsStack = UIStackView()
     private(set) var keyViews: [KeyView] = []
-    private var frameCache: [(KeyView, CGRect)]?
     private var heightConstraint: NSLayoutConstraint!
     private var widthConstraint: NSLayoutConstraint?
     private var leadingConstraint: NSLayoutConstraint!
@@ -162,7 +173,6 @@ final class KeyboardView: UIView {
         sideTrailing.isActive = narrow && settings.oneHanded == .left
         sideLeading.isActive = narrow && settings.oneHanded == .right
         sideButton.tintColor = theme.accent.uiColor
-        frameCache = nil
     }
 
     // MARK: - Building
@@ -171,7 +181,6 @@ final class KeyboardView: UIView {
         cancelAllTouches()
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         keyViews.removeAll()
-        frameCache = nil
 
         let rows = KeyboardLayout.rows(for: mode, showsGlobe: showsGlobeKey,
                                        showsNumberRow: settings.showNumberRow && mode == .letters)
@@ -257,41 +266,22 @@ final class KeyboardView: UIView {
         }
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        frameCache = nil
-        updateLetterKeyData()
-    }
-
-    private func updateLetterKeyData() {
-        var centers: [String: CGPoint] = [:]
-        var widths: [CGFloat] = []
-        for (key, rect) in cachedFrames() {
-            guard case .character(let c) = key.action, key.isLetter, rect.width > 0 else { continue }
-            centers[c.lowercased()] = CGPoint(x: rect.midX, y: rect.midY)
-            widths.append(rect.width)
-        }
-        letterKeyCenters = centers
-        if !widths.isEmpty { measuredKeyWidth = widths.reduce(0, +) / CGFloat(widths.count) }
-    }
-
     // MARK: - Hit testing
 
-    private func cachedFrames() -> [(KeyView, CGRect)] {
-        if let frameCache { return frameCache }
-        let built = keyViews.compactMap { key -> (KeyView, CGRect)? in
+    /// Key cell frames in this view's coordinates. Computed fresh each time: the stack lays its children out
+    /// after this view's own layout pass, so anything cached during layout would be stale.
+    private func keyFrames() -> [(KeyView, CGRect)] {
+        keyViews.compactMap { key in
             guard let parent = key.superview else { return nil }
             return (key, parent.convert(key.frame, to: self))
         }
-        frameCache = built
-        return built
     }
 
     /// The key a touch at `point` belongs to. Cells tile the keyboard, so the gaps between visible keys belong
     /// to a neighbour; points in the blank half-key margins of the second row go to the nearest key.
     func keyView(at point: CGPoint) -> KeyView? {
         var best: (KeyView, CGFloat)?
-        for (key, rect) in cachedFrames() {
+        for (key, rect) in keyFrames() {
             let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
             let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
             let d = hypot(dx, dy)
