@@ -158,6 +158,7 @@ STATUS=0
 if [ "$SUITE" = "features" ]; then
   run_tests "features" -only-testing:OpenBoardUITests/KeyboardFeaturesEndToEndTests "${TMO[@]}" || STATUS=1
   run_tests "settings-sync" -only-testing:OpenBoardUITests/KeyboardSettingsSyncTests "${TMO[@]}" || STATUS=1
+  run_tests "quick-settings" -only-testing:OpenBoardUITests/KeyboardQuickSettingsTests "${TMO[@]}" || STATUS=1
   # Full Access last: it changes simulator state for everything after it.
   run_tests "enable-fullaccess" -only-testing:OpenBoardUITests/EnableFullAccessViaSettingsTests "${TMO[@]}" || STATUS=1
   run_tests "fullaccess" -only-testing:OpenBoardUITests/KeyboardFullAccessTests "${TMO[@]}" || STATUS=1

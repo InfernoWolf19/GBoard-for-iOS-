@@ -30,6 +30,12 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
         return out
     }
 
+    /// DEBUG builds of the keyboard publish what the decoder saw (points received, swept keys, top candidates).
+    private func glideDebug() -> String {
+        let e = element(ids: ["ob-debug-glide"])
+        return e.exists ? e.label : "(ob-debug-glide not present)"
+    }
+
     private func glideAndExpect(_ word: String, inserted: String) {
         XCTAssertTrue(key("h").waitForExistence(timeout: 5))
         let p = path(for: word)
@@ -41,7 +47,9 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
         let slots = (0..<3).map { element(ids: ["ob-suggestion-\($0)"]).label }
         note("glide-result-\(word)", "text=\(text.debugDescription) suggestions=\(slots)")
         shot("10-glide-\(word)")
-        XCTAssertEqual(text, inserted, "glide '\(word)' inserted \(text.debugDescription); alternates in bar: \(slots)")
+        let debug = glideDebug()
+        note("glide-debug-\(word)", debug)
+        XCTAssertEqual(text, inserted, "glide '\(word)' inserted \(text.debugDescription); alternates in bar: \(slots); keyboard debug: \(debug)")
         XCTAssertEqual(slots[0].lowercased(), word, "lead alternate should be the glided word; bar=\(slots)")
         XCTAssertGreaterThanOrEqual(slots.filter { !$0.isEmpty }.count, 2, "bar should offer alternates after a glide; bar=\(slots)")
     }
@@ -54,9 +62,11 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
     func testTwoGlidesMakeASentence() {
         XCTAssertTrue(key("h").waitForExistence(timeout: 5))
         swipe(through: path(for: "hello"), duration: Self.glideSeconds)
-        assertText("Hello ", timeout: 6)
+        assertText("Hello ", timeout: 6, "debug: \(glideDebug())")
+        note("glide-debug-1", glideDebug())
         swipe(through: path(for: "world"), duration: Self.glideSeconds)
-        assertText("Hello world ", timeout: 6)
+        note("glide-debug-2", glideDebug())
+        assertText("Hello world ", timeout: 6, "debug: \(glideDebug())")
     }
 
     // MARK: - Toolbar and panels
