@@ -3,7 +3,7 @@ import UIKit
 
 private struct FixedLexicon: GlideLexicon {
     let words: [String]
-    func candidateWords(first: Character, last: Character, variants: [String]) -> [String] { words }
+    func candidateWords(first: Character, last: Character, sequence: [Character], variants: [String]) -> [String] { words }
 }
 
 final class GlideDecoderTests: XCTestCase {
@@ -125,8 +125,20 @@ final class GlideDecoderTests: XCTestCase {
     func testSpellLexiconFindsWordsFromNoisySequence() {
         let spell = FakeSpell(dictionary: ["hello", "help"], guesses: ["helo": ["hello", "help"]])
         let lex = SpellGlideLexicon(spell: spell, user: UserLanguageModel(fileURL: nil))
-        let words = lex.candidateWords(first: "h", last: "o", variants: ["helo"])
+        let words = lex.candidateWords(first: "h", last: "o", sequence: Array("helo"), variants: ["helo"])
         XCTAssertTrue(words.contains("hello"))
+    }
+
+    /// Regression: a real swipe crosses many keys between letters, so guessing from the swept sequence finds nothing;
+    /// words must be found by prefix enumeration and ranked by shape.
+    func testNoisySweptSequenceStillFindsTheWordByPrefix() {
+        let spell = FakeSpell(dictionary: ["hello", "help", "hero", "hollow"], guesses: [:])
+        let lex = SpellGlideLexicon(spell: spell, user: UserLanguageModel(fileURL: nil))
+        // The finger crossed g,t,r on the way from h to e, so the sequence is not 'helo'.
+        let words = lex.candidateWords(first: "h", last: "o", sequence: Array("hgtrelkio"), variants: ["hgtrelkio"])
+        XCTAssertTrue(words.contains("hello"))
+        XCTAssertTrue(words.contains("hero"))
+        XCTAssertFalse(words.contains("help"), "last letter must match")
     }
 }
 

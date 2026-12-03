@@ -10,20 +10,43 @@ struct GlideCandidate: Equatable {
 
 /// Source of real words for a gesture. The decoder asks for words that could match a set of letter sequences.
 protocol GlideLexicon {
-    func candidateWords(first: Character, last: Character, variants: [String]) -> [String]
+    /// - Parameters:
+    ///   - sequence: letters the finger swept over, in order (noisy: includes keys it merely crossed).
+    ///   - variants: the sequence with 0-2 intermediate letters removed.
+    func candidateWords(first: Character, last: Character, sequence: [Character], variants: [String]) -> [String]
 }
 
+/// Finds words for a gesture by enumerating the lexicon by prefix (a swipe starts with the first letter and then
+/// moves through the keys of the next letters), plus typo-style guesses and the user's own words. The decoder then
+/// ranks everything by how well its ideal path matches the finger's path.
 struct SpellGlideLexicon: GlideLexicon {
     let spell: SpellSource
     let user: UserLanguageModel
+    var maxPrefixDepth = 3
 
-    func candidateWords(first: Character, last: Character, variants: [String]) -> [String] {
+    func candidateWords(first: Character, last: Character, sequence: [Character], variants: [String]) -> [String] {
         var out = Set<String>()
+        // 1. Prefix enumeration: first letter + each plausible second letter (and 3-letter prefixes).
+        var prefixes = Set<String>()
+        let early = Array(sequence.dropFirst().prefix(4))
+        for second in early {
+            prefixes.insert(String([first, second]))
+            if maxPrefixDepth >= 3 {
+                for third in early where third != second { prefixes.insert(String([first, second, third])) }
+            }
+        }
+        prefixes.insert(String(first))
+        for p in prefixes {
+            for w in spell.completions(for: p) where w.lowercased().last == last { out.insert(w) }
+        }
+        // 2. Typo-style guesses for the cleaned-up sequences.
         for v in variants {
             if v.count > 1, !spell.isMisspelled(v) { out.insert(v) }
             for g in spell.guesses(for: v).prefix(8) { out.insert(g) }
         }
-        for w in user.words(withPrefix: String(first), limit: 60) { out.insert(w) }
+        // 3. The user's own vocabulary and the built-in common words.
+        for w in user.words(withPrefix: String(first), limit: 80) { out.insert(w) }
+        for w in SeedLanguageData.commonWords where w.first == first && w.last == last { out.insert(w) }
         return Array(out)
     }
 }
@@ -127,7 +150,7 @@ enum GlideDecoder {
         let sequence = keySequence(path: path, centers: centers)
         guard let first = sequence.first, let last = sequence.last, keyWidth > 0 else { return [] }
         let userPts = resample(path)
-        let words = lexicon.candidateWords(first: first, last: last, variants: variants(from: sequence))
+        let words = lexicon.candidateWords(first: first, last: last, sequence: sequence, variants: variants(from: sequence))
         var seen = Set<String>()
         var out: [GlideCandidate] = []
         for w in words {
