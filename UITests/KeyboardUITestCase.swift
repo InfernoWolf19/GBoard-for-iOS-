@@ -67,7 +67,8 @@ class KeyboardUITestCase: XCTestCase {
         for attempt in 0..<6 {
             if key("space").waitForExistence(timeout: attempt == 0 ? 12 : 4) { shot("00-openboard-visible"); return }
             // A stock keyboard is showing: cycle with its globe key.
-            let globe = app.keyboards.descendants(matching: .any).matching(
+            // On iPhones with a home indicator the stock globe is a Button OUTSIDE the Keyboard element, so search the whole app.
+            let globe = app.descendants(matching: .any).matching(
                 NSPredicate(format: "label CONTAINS[c] 'next keyboard' OR identifier CONTAINS[c] 'globe'")).firstMatch
             if globe.exists {
                 globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
