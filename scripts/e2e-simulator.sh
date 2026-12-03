@@ -74,6 +74,16 @@ prepare_simulator() {
   } | tee -a "$OUT/enable-diagnostics.txt"
 }
 
+prepare_simulator_plain() {
+  xcrun simctl shutdown all >/dev/null 2>&1 || true
+  xcrun simctl erase "$UDID"
+  xcrun simctl boot "$UDID"
+  xcrun simctl bootstatus "$UDID" -b >/dev/null
+  xcrun simctl install "$UDID" "$APP"
+  sleep 5 # let pluginkit register the extension
+  xcrun simctl spawn "$UDID" pluginkit -mAv 2>&1 | grep -i openboard | tee -a "$OUT/enable-diagnostics.txt"
+}
+
 run_tests() { # $1 = result bundle name, rest = extra xcodebuild args
   local name="$1"; shift
   rm -rf "$OUT/$name.xcresult"
@@ -87,26 +97,36 @@ run_tests() { # $1 = result bundle name, rest = extra xcodebuild args
 PROBE="OpenBoardUITests/KeyboardEndToEndTests/testKeyboardIsOpenBoardAndAllKeysAreOnScreen"
 ENABLED_WITH=""
 
-# Variant 1..3: write AppleKeyboards directly. The first entry is the default keyboard, so OpenBoard shows
-# up without switching; the test also cycles with the globe key if the stock keyboard appears first.
-for entry in "$KB_ID" "$KB_ID@sw=OpenBoard" "$APP_ID.keyboard.OpenBoardKeyboard"; do
-  prepare_simulator "$entry"
-  if run_tests "probe" -only-testing:"$PROBE"; then ENABLED_WITH="AppleKeyboards entry '$entry'"; break; fi
-  mkdir -p "$OUT/failed-probes"; cp -R "$OUT/probe.xcresult" "$OUT/failed-probes/$(echo "$entry" | tr -c 'A-Za-z0-9.' _).xcresult" 2>/dev/null || true
-  log "probe failed with entry '$entry'"
-done
+# Where does the simulator keep the keyboard list? (printed so the plist route can be built from evidence)
+dump_keyboard_prefs() {
+  local prefs="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
+  {
+    echo "== $1: preference files mentioning AppleKeyboards"
+    grep -rl "AppleKeyboards" "$prefs" 2>/dev/null | while read -r f; do echo "-- $f"; plutil -p "$f" 2>/dev/null | grep -A8 "AppleKeyboards"; done
+    echo "== defaults read -g AppleKeyboards"
+    xcrun simctl spawn "$UDID" defaults read -g AppleKeyboards 2>&1 | head -12
+  } | tee -a "$OUT/enable-diagnostics.txt"
+}
 
-# Fallback: drive the Settings app (General > Keyboard > Keyboards > Add New Keyboard) with XCUITest.
-if [ -z "$ENABLED_WITH" ]; then
-  log "direct plist enabling failed; trying to add the keyboard through the Settings app UI"
-  prepare_simulator "en_US@sw=QWERTY;hw=Automatic"
-  run_tests "enable-via-settings" -only-testing:"OpenBoardUITests/EnableKeyboardViaSettingsTests"
-  { echo "== AppleKeyboards after Settings UI"; xcrun simctl spawn "$UDID" defaults read -g AppleKeyboards 2>&1; } | tee -a "$OUT/enable-diagnostics.txt"
-  if run_tests "probe-after-settings" -only-testing:"$PROBE"; then ENABLED_WITH="Settings app UI automation"; fi
+if [ -n "${E2E_PLIST_ENTRY:-}" ]; then
+  # Experimental route (kept for diagnosis): write AppleKeyboards while shut down.
+  prepare_simulator "$E2E_PLIST_ENTRY"
+else
+  prepare_simulator_plain
+fi
+dump_keyboard_prefs "before enabling"
+
+# The real user flow: add the keyboard through the Settings app.
+run_tests "enable-via-settings" -only-testing:"OpenBoardUITests/EnableKeyboardViaSettingsTests" \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 200
+dump_keyboard_prefs "after Settings flow"
+if run_tests "probe" -only-testing:"$PROBE" \
+     -test-timeouts-enabled YES -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 200; then
+  ENABLED_WITH="Settings app UI flow (General > Keyboard > Keyboards > Add New Keyboard > OpenBoard)"
 fi
 
 if [ -z "$ENABLED_WITH" ]; then
-  log "COULD NOT ENABLE THE OPENBOARD KEYBOARD IN THE SIMULATOR. See $OUT/enable-diagnostics.txt and the failed probe bundles."
+  log "COULD NOT ENABLE/SHOW THE OPENBOARD KEYBOARD IN THE SIMULATOR. See $OUT/enable-diagnostics.txt and the xcresult bundles."
   xcrun simctl io "$UDID" screenshot "$OUT/sim-final.png" 2>/dev/null || true
   exit 2
 fi
@@ -114,7 +134,8 @@ echo "$ENABLED_WITH" > "$OUT/enabled-with.txt"
 log "keyboard enabled via: $ENABLED_WITH"
 
 # ---------------------------------------------------------------- 3. full suite
-run_tests "e2e" -only-testing:OpenBoardUITests/KeyboardEndToEndTests
+run_tests "e2e" -only-testing:OpenBoardUITests/KeyboardEndToEndTests \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 150
 STATUS=$?
 xcrun simctl io "$UDID" screenshot "$OUT/sim-final.png" 2>/dev/null || true
 # Crash reports of the extension/app (a keyboard that crashes shows up here).

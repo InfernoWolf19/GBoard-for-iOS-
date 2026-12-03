@@ -1,25 +1,10 @@
 import XCTest
 
-/// FALLBACK used by scripts/e2e-simulator.sh only when writing AppleKeyboards directly did not work:
-/// adds OpenBoard through the real Settings app (General > Keyboard > Keyboards > Add New Keyboard...).
+/// Enables OpenBoard exactly like a user would: Settings > General > Keyboard > Keyboards > Add New Keyboard >
+/// OpenBoard. scripts/e2e-simulator.sh runs this first, then the typing tests. (Direct writes to the
+/// preferences plist did not take effect on iOS 26.4; see docs/E2E.md.)
 final class EnableKeyboardViaSettingsTests: XCTestCase {
     private let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-
-    private func tapRow(_ title: String, timeout: TimeInterval = 10) -> Bool {
-        let candidates: [XCUIElement] = [
-            settings.cells.staticTexts[title].firstMatch,
-            settings.staticTexts[title].firstMatch,
-            settings.buttons[title].firstMatch,
-        ]
-        for _ in 0..<8 {
-            for c in candidates where c.waitForExistence(timeout: timeout / 8) {
-                c.tap()
-                return true
-            }
-            settings.swipeUp()
-        }
-        return false
-    }
 
     private func snap(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -28,18 +13,57 @@ final class EnableKeyboardViaSettingsTests: XCTestCase {
         add(a)
     }
 
+    private func dump(_ name: String) {
+        let a = XCTAttachment(string: settings.debugDescription)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Finds a row by label (exact, or prefix when `prefix` is true) as static text, button or cell.
+    private func rowCandidates(_ title: String, prefix: Bool) -> [XCUIElement] {
+        let p = NSPredicate(format: prefix ? "label BEGINSWITH %@" : "label == %@", title)
+        return [settings.staticTexts.matching(p).firstMatch,
+                settings.buttons.matching(p).firstMatch,
+                settings.cells.matching(p).firstMatch]
+    }
+
+    @discardableResult
+    private func tapRow(_ title: String, prefix: Bool = false, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        for round in 0..<4 {
+            let cs = rowCandidates(title, prefix: prefix)
+            let deadline = Date().addingTimeInterval(round == 0 ? 10 : 3)
+            while Date() < deadline {
+                if let hit = cs.first(where: { $0.exists }) {
+                    Thread.sleep(forTimeInterval: 0.8) // let push animations finish
+                    hit.tap()
+                    Thread.sleep(forTimeInterval: 1.0)
+                    return true
+                }
+                Thread.sleep(forTimeInterval: 0.4)
+            }
+            settings.swipeUp()
+        }
+        dump("hierarchy-row-not-found-\(title)")
+        snap("row-not-found-\(title)")
+        XCTFail("Settings row not found: \(title)", file: file, line: line)
+        return false
+    }
+
     func testAddOpenBoardKeyboard() throws {
         continueAfterFailure = false
         settings.launch()
         snap("settings-0-root")
-        XCTAssertTrue(tapRow("General"), "General row not found")
-        XCTAssertTrue(tapRow("Keyboard"), "Keyboard row not found")
+        tapRow("General")
+        tapRow("Keyboard")
         snap("settings-1-keyboard")
-        XCTAssertTrue(tapRow("Keyboards"), "Keyboards row not found")
+        tapRow("Keyboards")
         snap("settings-2-keyboards")
-        XCTAssertTrue(tapRow("Add New Keyboard…") || tapRow("Add New Keyboard..."), "Add New Keyboard row not found")
+        tapRow("Add New Keyboard", prefix: true)
         snap("settings-3-add")
-        XCTAssertTrue(tapRow("OpenBoard"), "OpenBoard not offered under third-party keyboards (extension not registered?)")
-        snap("settings-4-added")
+        dump("hierarchy-add-new-keyboard")
+        tapRow("OpenBoard")
+        snap("settings-4-after-add")
+        dump("hierarchy-after-add")
     }
 }
