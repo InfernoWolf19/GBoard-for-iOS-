@@ -265,6 +265,20 @@ final class NgramModel {
 
     func contains(_ word: String) -> Bool { data.withUnsafeBytes { lookup($0, word) != nil } }
 
+    /// Every vocabulary word that starts with `first` and ends with `last` (apostrophes ignored at the end).
+    /// Used by glide typing: the decoder ranks these by how well their key path matches the finger's path.
+    func words(first: Character, last: Character) -> [String] {
+        guard let f = first.lowercased().utf8.first, let l = last.lowercased().utf8.first else { return [] }
+        return data.withUnsafeBytes { p in
+            var out: [String] = []
+            for id in prefixRange(p, [f]) {
+                let w = word(p, id)
+                if w.utf8.last == l { out.append(w) }
+            }
+            return out
+        }
+    }
+
     /// Raw unigram log10 probability, nil for unknown words.
     func unigramLogProb(_ word: String) -> Double? {
         data.withUnsafeBytes { p in

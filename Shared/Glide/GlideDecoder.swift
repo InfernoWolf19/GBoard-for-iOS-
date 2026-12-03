@@ -22,10 +22,15 @@ protocol GlideLexicon {
 struct SpellGlideLexicon: GlideLexicon {
     let spell: SpellSource
     let user: UserLanguageModel
+    /// The bundled vocabulary: every word with matching first/last letters is a candidate (the decoder ranks by shape).
+    var model: NgramModel?
     var maxPrefixDepth = 3
 
     func candidateWords(first: Character, last: Character, sequence: [Character], variants: [String]) -> [String] {
         var out = Set<String>()
+        // 0. The whole bundled vocabulary for this first/last letter pair. A finger crosses many keys between the
+        //    true letters, so the intermediate letters of the swept sequence cannot be trusted to enumerate words.
+        if let model { for w in model.words(first: first, last: last) { out.insert(w) } }
         // 1. Prefix enumeration: first letter + each plausible second letter (and 3-letter prefixes).
         var prefixes = Set<String>()
         let early = Array(sequence.dropFirst().prefix(4))
@@ -146,6 +151,7 @@ enum GlideDecoder {
     /// - Parameter prior: language-model bonus for a word (higher = likelier); weighted lightly against shape.
     static func decode(path: [CGPoint], centers: [String: CGPoint], keyWidth: CGFloat,
                        lexicon: GlideLexicon, prior: (String) -> Double = { _ in 0 },
+                       priorWeight: Double = 0.25,
                        limit: Int = 3, maxShape: Double = 2.2) -> [GlideCandidate] {
         let sequence = keySequence(path: path, centers: centers)
         guard let first = sequence.first, let last = sequence.last, keyWidth > 0 else { return [] }
@@ -161,7 +167,7 @@ enum GlideDecoder {
                   let ideal = idealPath(for: lower, centers: centers) else { continue }
             let shape = shapeDistance(user: userPts, ideal: resample(ideal), keyWidth: keyWidth)
             guard shape <= maxShape else { continue }
-            out.append(GlideCandidate(word: lower, shape: shape, score: shape - 0.25 * prior(lower)))
+            out.append(GlideCandidate(word: lower, shape: shape, score: shape - priorWeight * prior(lower)))
         }
         return Array(out.sorted { $0.score < $1.score }.prefix(limit))
     }

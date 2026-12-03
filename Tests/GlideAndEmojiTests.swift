@@ -176,3 +176,65 @@ final class EmojiTests: XCTestCase {
         }
     }
 }
+
+/// Regression for the real-keyboard failure: straight finger paths between key centres cross many other keys, so
+/// the spell checker (which here finds nothing) cannot be relied on. Words must come from the bundled vocabulary.
+@MainActor
+final class GlideWithBundledModelTests: XCTestCase {
+    private func centers() -> [String: CGPoint] {
+        var out: [String: CGPoint] = [:]
+        for (ch, pos) in KeyboardGeometry.positions { out[String(ch)] = CGPoint(x: 20 + pos.x * 36, y: 25 + pos.y * 50) }
+        return out
+    }
+
+    private func straightPath(for word: String) -> [CGPoint] {
+        let c = centers()
+        var pts: [CGPoint] = []
+        var last: Character?
+        for ch in word where ch != last { if let p = c[String(ch)] { pts.append(p) }; last = ch }
+        var out: [CGPoint] = []
+        for i in 0..<(pts.count - 1) {
+            for s in 0..<14 {
+                let t = CGFloat(s) / 14
+                out.append(CGPoint(x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t))
+            }
+        }
+        out.append(pts[pts.count - 1])
+        return out
+    }
+
+    private func coordinatorWithEmptySpellChecker() throws -> (TypingCoordinator, FakeProxy) {
+        let model = try XCTUnwrap(NgramModel.shared, "bundled model must be present in the test bundle")
+        let engine = LocalEngine(spell: FakeSpell(dictionary: [], guesses: [:]), user: UserLanguageModel(fileURL: nil), model: model)
+        let proxy = FakeProxy()
+        let c = TypingCoordinator(proxy: proxy, router: IntelligenceRouter(local: engine))
+        c.aiAvailable = { false }
+        return (c, proxy)
+    }
+
+    func testVocabularyEnumerationByFirstAndLastLetter() throws {
+        let model = try XCTUnwrap(NgramModel.shared)
+        let words = model.words(first: "w", last: "d")
+        XCTAssertTrue(words.contains("world"))
+        XCTAssertTrue(words.contains("would"))
+        XCTAssertTrue(words.allSatisfy { $0.hasPrefix("w") && $0.hasSuffix("d") })
+        XCTAssertGreaterThan(words.count, 20)
+        XCTAssertTrue(model.words(first: "1", last: "d").isEmpty)
+    }
+
+    func testRealWordsAreRecoveredFromStraightFingerPaths() throws {
+        for word in ["hello", "world", "thank", "think", "people", "because", "morning", "please", "friend", "tomorrow"] {
+            let (c, proxy) = try coordinatorWithEmptySpellChecker()
+            XCTAssertTrue(c.glide(path: straightPath(for: word), centers: centers(), keyWidth: 34), word)
+            let top3 = c.lastGlide?.alternates.map { $0.lowercased() } ?? []
+            XCTAssertEqual(proxy.text.lowercased(), word + " ", "glide '\(word)' inserted \(proxy.text) (top 3: \(top3))")
+        }
+    }
+
+    func testTwoGlidesMakeASentenceWithContext() throws {
+        let (c, proxy) = try coordinatorWithEmptySpellChecker()
+        c.glide(path: straightPath(for: "thank"), centers: centers(), keyWidth: 34)
+        c.glide(path: straightPath(for: "you"), centers: centers(), keyWidth: 34)
+        XCTAssertEqual(proxy.text.lowercased(), "thank you ")
+    }
+}

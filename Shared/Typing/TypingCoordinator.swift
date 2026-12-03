@@ -306,10 +306,19 @@ final class TypingCoordinator {
         let startsNewWord = before.last.map { !$0.isWhitespace && !"([{\"“‘".contains($0) } ?? false
         let previous = TypingLogic.context(before: startsNewWord ? before + " " : before).words.last
         let user = self.user
-        let lexicon = SpellGlideLexicon(spell: router.local.spell, user: user)
+        let model = router.local.model
+        let leftContext = TypingLogic.context(before: startsNewWord ? before + " " : before).words
+        var lexicon = SpellGlideLexicon(spell: router.local.spell, user: user)
+        lexicon.model = model
+        // With the bundled model the prior is a real log10 probability given the previous words (scale ~ -2…-8),
+        // so it gets a lighter weight than the small seed/user score.
         let results = GlideDecoder.decode(
             path: path, centers: centers, keyWidth: keyWidth, lexicon: lexicon,
-            prior: { w in user.unigramScore(w) + 1.5 * (previous.map { user.bigramScore(previous: $0, next: w) } ?? 0) })
+            prior: { w in
+                if let model { return model.logProb(of: w, given: leftContext) + user.unigramScore(w) * 0.2 }
+                return user.unigramScore(w) + 1.5 * (previous.map { user.bigramScore(previous: $0, next: w) } ?? 0)
+            },
+            priorWeight: model == nil ? 0.25 : 0.12)
         guard let best = results.first else { return false }
 
         if startsNewWord {
