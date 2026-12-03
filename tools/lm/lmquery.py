@@ -53,7 +53,8 @@ class Model:
         return -self.uni[w] / self.Q
 
     def cont_lp(self, w):
-        return -self.cont[w] / self.Q
+        c = self.cont[w]
+        return -(self.uni[w] if c == 255 else c) / self.Q
 
     def lp(self, w, ctx):
         """log10 stupid-backoff P(w | ctx), ctx = list of word ids (most recent last). Returns (logp, order_hit)."""
@@ -68,7 +69,7 @@ class Model:
             if q is not None:
                 return (LOG_BO if len(ctx) >= 2 else 0) + -q / self.Q, 2
         pen = LOG_BO * min(len(ctx), 2)
-        return pen + self.uni_lp(w), 1
+        return pen + self.cont_lp(w), 1
 
     def prefix_range(self, prefix):
         lo = bisect.bisect_left(self.words, prefix)
@@ -92,10 +93,10 @@ class Model:
                     cand[w] = pen - q / self.Q
         base = LOG_BO * min(len(ctx), 2)
         if len(cand) < k or prefix:
-            best = sorted(range(lo, hi), key=lambda w: self.cont[w])[: k * 2] if prefix else self._top_cont()
+            best = sorted(range(lo, hi), key=lambda w: -self.cont_lp(w))[: k * 2] if prefix else self._top_cont()
             for w in best:
                 if lo <= w < hi and w not in cand:
-                    cand[w] = base + self.cont_lp(w) + (LOG_BO if ctx else 0)
+                    cand[w] = base + self.cont_lp(w)
         return sorted(((self.words[w], s) for w, s in cand.items()), key=lambda x: -x[1])[:k]
 
     def _top_cont(self):

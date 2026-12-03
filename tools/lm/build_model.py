@@ -13,10 +13,11 @@ import lmformat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TATOEBA_URL = "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2"
-TOKEN_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)*", re.UNICODE)
+TOKEN_RE = re.compile(r"#|[^\W\d_]+(?:'[^\W\d_]+)*", re.UNICODE)
+NUMBER_RE = re.compile(r"[\w']*\d[\w']*")  # numbers and number-adjacent tokens (5th, 3pm) become a break marker "#"
 WORD_OK = re.compile(r"^[a-z]+(?:'[a-z]+)*$")
 SENT_SPLIT = re.compile(r"[.!?\n]+")
-NAME_TOKENS = {"tom", "mary"}  # Tatoeba is dominated by these two names; down-sample sentences containing them
+NAME_TOKENS = {"tom", "mary", "sami", "layla", "fadil"}  # Tatoeba is dominated by these two names; down-sample sentences containing them
 NAME_KEEP_PERCENT = 12
 HOLDOUT_MOD = 50               # 2% of sentences are never trained on (used by eval.py)
 SUPPLEMENT_WEIGHT = 30
@@ -24,7 +25,8 @@ DISCOUNT = 0.7
 
 
 def normalise(text):
-    return text.replace("’", "'").replace("‘", "'").replace("ʼ", "'").lower()
+    t = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u02bc", "'").lower()
+    return NUMBER_RE.sub(" # ", t)
 
 
 def fetch(cache):
