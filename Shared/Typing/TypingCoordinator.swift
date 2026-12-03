@@ -1,0 +1,311 @@
+import UIKit
+
+/// The slice of UITextDocumentProxy the typing logic needs (so it can be tested with a fake text field).
+protocol TextProxy: AnyObject {
+    var documentContextBeforeInput: String? { get }
+    var selectedText: String? { get }
+    func insertText(_ text: String)
+    func deleteBackward()
+}
+
+/// Wraps the real proxy of a keyboard view controller.
+final class SystemTextProxy: TextProxy {
+    private unowned let controller: UIInputViewController
+    init(controller: UIInputViewController) { self.controller = controller }
+    var documentContextBeforeInput: String? { controller.textDocumentProxy.documentContextBeforeInput }
+    var selectedText: String? { controller.textDocumentProxy.selectedText }
+    func insertText(_ text: String) { controller.textDocumentProxy.insertText(text) }
+    func deleteBackward() { controller.textDocumentProxy.deleteBackward() }
+}
+
+enum RewriteResult: Equatable {
+    case applied(usedAI: Bool)
+    case nothingToRewrite
+    case unavailable
+    case failed
+    case textChanged
+}
+
+/// All typing behaviour: shift state, autocorrect, shortcuts, learning, undo, glide insertion, AI real-word
+/// correction and rewrites. UI-free so it can be driven by tests with a fake text field.
+@MainActor
+final class TypingCoordinator {
+    let proxy: TextProxy
+    let router: IntelligenceRouter
+    var settings: KeyboardSettings { didSet { router.settings = settings } }
+
+    private(set) var shiftState: ShiftState = .off
+    private var shiftIsAuto = false
+    var mode: KeyboardMode = .letters
+    private(set) var lastCorrection: (original: String, corrected: String)?
+    private(set) var lastGlide: (word: String, alternates: [String])?
+
+    /// Called after an asynchronous edit (AI correction) changed the text.
+    var onAsyncEdit: (() -> Void)?
+
+    // Dependencies that tests replace.
+    lazy var aiAvailable: () -> Bool = { [unowned self] in self.router.aiUsable }
+    lazy var aiVerifier: (String, String) async -> String? = { [unowned self] word, context in
+        await self.router.aiVerify(word: word, contextText: context)
+    }
+    lazy var aiRewriter: (String, RewriteStyle) async -> IntelligenceRouter.RewriteOutcome = { [unowned self] text, style in
+        await self.router.rewrite(text, style: style)
+    }
+
+    private var lastShiftTap = Date.distantPast
+    private var lastSpaceTap = Date.distantPast
+    private var pendingVerify: (word: String, preceding: String)?
+    private var verifyTask: Task<Void, Never>?
+
+    var user: UserLanguageModel { router.local.user }
+
+    init(proxy: TextProxy, router: IntelligenceRouter, settings: KeyboardSettings = KeyboardSettings()) {
+        self.proxy = proxy
+        self.router = router
+        self.settings = settings
+        router.settings = settings
+    }
+
+    // MARK: - Key handling
+
+    func handle(_ action: KeyAction, now: Date = Date()) {
+        if case .shift = action {} else { lastGlide = nil }
+        switch action {
+        case .character(let c): typeCharacter(c)
+        case .shift: tapShift(now: now)
+        case .delete: backspace()
+        case .space: space(now: now)
+        case .returnKey:
+            finishWord(trailing: "\n")
+            proxy.insertText("\n")
+        case .switchMode, .globe, .emoji: break
+        }
+    }
+
+    private func typeCharacter(_ c: String) {
+        let isWordChar = c.allSatisfy { $0.isLetter || $0 == "'" }
+        if isWordChar { lastCorrection = nil } else { finishWord(trailing: c) }
+        let upper = mode == .letters && shiftState != .off
+        proxy.insertText(upper ? c.uppercased() : c)
+        if shiftState == .on { shiftState = .off; shiftIsAuto = false }
+    }
+
+    private func tapShift(now: Date) {
+        defer { lastShiftTap = now }
+        shiftIsAuto = false
+        switch shiftState {
+        case .off: shiftState = .on
+        case .on: shiftState = now.timeIntervalSince(lastShiftTap) < 0.3 ? .capsLock : .off
+        case .capsLock: shiftState = .off
+        }
+    }
+
+    private func space(now: Date) {
+        let before = proxy.documentContextBeforeInput
+        if settings.doubleSpacePeriod, now.timeIntervalSince(lastSpaceTap) < 1.0,
+           TypingLogic.allowsDoubleSpacePeriod(before: before) {
+            proxy.deleteBackward()
+            proxy.insertText(". ")
+            lastCorrection = nil
+            pendingVerify = nil
+        } else {
+            finishWord(trailing: " ")
+            proxy.insertText(" ")
+            scheduleVerifyIfNeeded()
+        }
+        lastSpaceTap = now
+    }
+
+    /// Backspace right after an autocorrect restores what the user actually typed (and remembers it).
+    private func backspace() {
+        verifyTask?.cancel()
+        if let lc = lastCorrection {
+            let before = proxy.documentContextBeforeInput ?? ""
+            let withSpace = before.hasSuffix(lc.corrected + " ")
+            if withSpace || before.hasSuffix(lc.corrected) {
+                for _ in 0..<(lc.corrected.count + (withSpace ? 1 : 0)) { proxy.deleteBackward() }
+                proxy.insertText(lc.original)
+                if settings.learnFromTyping { user.observe(word: lc.original, previous: nil, weight: 2) }
+                lastCorrection = nil
+                return
+            }
+        }
+        lastCorrection = nil
+        proxy.deleteBackward()
+    }
+
+    // MARK: - Shift / auto-capitalisation
+
+    /// Applies the field's capitalisation rules. Only ever changes shift that *it* set; a manual tap is respected.
+    func refreshAutoShift(type: UITextAutocapitalizationType) {
+        guard shiftState != .capsLock else { return }
+        guard settings.autoCapitalize, mode == .letters else {
+            if shiftIsAuto { shiftState = .off; shiftIsAuto = false }
+            return
+        }
+        let want = TypingLogic.shouldCapitalize(before: proxy.documentContextBeforeInput, type: type)
+        if want, shiftState == .off {
+            shiftState = .on; shiftIsAuto = true
+        } else if !want, shiftState == .on, shiftIsAuto {
+            shiftState = .off; shiftIsAuto = false
+        }
+    }
+
+    // MARK: - Word completion: shortcuts, autocorrect, learning
+
+    /// Called just before a space / punctuation / return is inserted.
+    private func finishWord(trailing: String) {
+        pendingVerify = nil
+        let before = proxy.documentContextBeforeInput
+        let word = TypingLogic.currentWord(before: before)
+        guard !word.isEmpty else { lastCorrection = nil; return }
+        let ctx = TypingLogic.context(before: before)
+
+        if let expansion = settings.expansion(for: word) {
+            replace(word, with: expansion)
+            lastCorrection = (word, expansion)
+            return
+        }
+        if let fix = router.local.correction(for: word, context: ctx, level: settings.autocorrect,
+                                             personalWords: settings.personalWords) {
+            replace(word, with: fix)
+            lastCorrection = (word, fix)
+            learn(fix, previous: ctx.words.last)
+            return
+        }
+        lastCorrection = nil
+        learn(word, previous: ctx.words.last)
+        if settings.autocorrect != .off, word.count >= 2 {
+            pendingVerify = (word, String(before?.dropLast(word.count) ?? ""))
+        }
+    }
+
+    private func replace(_ word: String, with replacement: String) {
+        for _ in 0..<word.count { proxy.deleteBackward() }
+        proxy.insertText(replacement)
+    }
+
+    private func learn(_ word: String, previous: String?) {
+        guard settings.learnFromTyping else { return }
+        user.observe(word: word, previous: previous)
+    }
+
+    /// Context-aware real-word correction with the Apple model (their/there, your/you're ...). Runs after the
+    /// space is inserted and only applies if the text is unchanged since.
+    private func scheduleVerifyIfNeeded() {
+        verifyTask?.cancel()
+        guard let pending = pendingVerify, aiAvailable() else { return }
+        pendingVerify = nil
+        let expectedSuffix = pending.word + " "
+        verifyTask = Task { [weak self] in
+            guard let self else { return }
+            guard let fixed = await self.aiVerifier(pending.word, String(pending.preceding.suffix(300))),
+                  !Task.isCancelled else { return }
+            guard (self.proxy.documentContextBeforeInput ?? "").hasSuffix(expectedSuffix) else { return }
+            for _ in 0..<expectedSuffix.count { self.proxy.deleteBackward() }
+            self.proxy.insertText(fixed + " ")
+            self.lastCorrection = (pending.word, fixed)
+            self.onAsyncEdit?()
+        }
+    }
+
+    /// Waits for an in-flight AI correction (used by tests).
+    func waitForPendingAI() async { await verifyTask?.value }
+
+    func cancelAsyncWork() { verifyTask?.cancel() }
+
+    // MARK: - Suggestions
+
+    /// Instant suggestions from the local engine (or the alternates of the last glide).
+    func suggestions() -> [String] {
+        if let g = lastGlide { return g.alternates }
+        let before = proxy.documentContextBeforeInput
+        return router.local.suggestions(prefix: TypingLogic.currentWord(before: before),
+                                        context: TypingLogic.context(before: before),
+                                        personalWords: settings.personalWords)
+    }
+
+    func acceptSuggestion(_ suggestion: String) {
+        let before = proxy.documentContextBeforeInput ?? ""
+        if let g = lastGlide, before.hasSuffix(g.word + " ") {
+            for _ in 0..<(g.word.count + 1) { proxy.deleteBackward() }
+            proxy.insertText(suggestion + " ")
+            lastGlide = (suggestion, g.alternates)
+            learn(suggestion, previous: TypingLogic.context(before: String(before.dropLast(g.word.count + 1))).words.last)
+            return
+        }
+        let word = TypingLogic.currentWord(before: before)
+        let ctx = TypingLogic.context(before: before)
+        for _ in 0..<word.count { proxy.deleteBackward() }
+        proxy.insertText(suggestion + " ")
+        lastCorrection = nil
+        learn(suggestion, previous: ctx.words.last)
+    }
+
+    // MARK: - Glide typing
+
+    /// Decodes a finished glide and inserts the best word. Returns false when nothing matched.
+    @discardableResult
+    func glide(path: [CGPoint], centers: [String: CGPoint], keyWidth: CGFloat) -> Bool {
+        lastGlide = nil
+        guard settings.glideTyping, mode == .letters else { return false }
+        let before = proxy.documentContextBeforeInput ?? ""
+        let startsNewWord = before.last.map { !$0.isWhitespace && !"([{\"“‘".contains($0) } ?? false
+        let previous = TypingLogic.context(before: startsNewWord ? before + " " : before).words.last
+        let user = self.user
+        let lexicon = SpellGlideLexicon(spell: router.local.spell, user: user)
+        let results = GlideDecoder.decode(
+            path: path, centers: centers, keyWidth: keyWidth, lexicon: lexicon,
+            prior: { w in user.unigramScore(w) + 1.5 * (previous.map { user.bigramScore(previous: $0, next: w) } ?? 0) })
+        guard let best = results.first else { return false }
+
+        if startsNewWord {
+            finishWord(trailing: " ")
+            proxy.insertText(" ")
+        }
+        let state = shiftState
+        func cased(_ w: String) -> String {
+            state == .capsLock ? w.uppercased() : (state == .on ? w.prefix(1).uppercased() + w.dropFirst() : w)
+        }
+        proxy.insertText(cased(best.word) + " ")
+        if state == .on { shiftState = .off; shiftIsAuto = false }
+        learn(best.word, previous: previous)
+        lastGlide = (cased(best.word), results.map { cased($0.word) })
+        return true
+    }
+
+    // MARK: - Rewrites (✨ menu)
+
+    /// The selected text, or else the current paragraph before the cursor.
+    func rewriteTarget() -> (text: String, isSelection: Bool) {
+        if let selected = proxy.selectedText, !selected.isEmpty { return (selected, true) }
+        let before = proxy.documentContextBeforeInput ?? ""
+        var paragraph = before.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        if paragraph.count > 500 {
+            paragraph = String(paragraph.suffix(500))
+            if let space = paragraph.firstIndex(of: " ") { paragraph = String(paragraph[paragraph.index(after: space)...]) }
+        }
+        return (paragraph, false)
+    }
+
+    func rewrite(style: RewriteStyle) async -> RewriteResult {
+        let (target, isSelection) = rewriteTarget()
+        guard !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .nothingToRewrite }
+        let outcome = await aiRewriter(target, style)
+        switch outcome {
+        case .unavailable: return .unavailable
+        case .failed: return .failed
+        case .text(let newText, let usedAI):
+            if isSelection {
+                guard proxy.selectedText == target else { return .textChanged }
+                proxy.insertText(newText)
+            } else {
+                guard (proxy.documentContextBeforeInput ?? "").hasSuffix(target) else { return .textChanged }
+                for _ in 0..<target.count { proxy.deleteBackward() }
+                proxy.insertText(newText)
+            }
+            lastCorrection = nil
+            return .applied(usedAI: usedAI)
+        }
+    }
+}

@@ -9,4 +9,4 @@ jobs:
       - run: |
           F=$(find /Applications/Xcode*.app -path '*iPhoneOS.platform*' -name 'arm64e-apple-ios.swiftinterface' -path '*FoundationModels.framework*' 2>/dev/null | head -1)
           echo "FILE $F"
-          grep -v '^\s*$' "$F" | grep -E "prewarm|streamResponse|GenerationOptions|SamplingMode|greedy|tokenCount|contextSize|UseCase|GenerationError|rateLimited|isResponding|includeSchema|respond\(|ResponseStream|Snapshot|struct Instructions|struct Prompt|init\(model|public init|case " | sed 's/^/FM| /' | head -400
+          grep -v '^\s*$' "$F" | grep -E "Snapshot|PartiallyGenerated|func collect|struct Response|public var content|rawContent|tokenCount|contextSize|isAvailable|public var availability" | sed 's/^/FM| /' | head -400
