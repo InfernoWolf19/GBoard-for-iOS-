@@ -29,7 +29,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     }
 
     override func viewWillLayoutSubviews() {
-        keyboardView.showsGlobeKey = needsInputModeSwitchButton
+        keyboardView.showsGlobeKey = needsInputModeSwitchKey
         super.viewWillLayoutSubviews()
     }
 
