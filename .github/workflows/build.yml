@@ -137,7 +137,7 @@ jobs:
   # Same pipeline, feature suite (glide, toolbar, trackpad, settings sync, Full Access) in parallel with e2e.
   e2e-features:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 55 # features + settings sync + quick settings + Full Access; slow shared runners
     steps:
       - uses: actions/checkout@v4
 
