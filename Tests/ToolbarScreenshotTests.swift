@@ -89,15 +89,6 @@ final class ToolbarScreenshotTests: XCTestCase {
         }
         vc.view.layoutIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        if case .clipboard = content {
-            var lines: [String] = []
-            func dump(_ v: UIView, _ depth: Int) {
-                lines.append(String(repeating: "  ", count: depth) + "\(type(of: v)) id=\(v.accessibilityIdentifier ?? "-") frame=\(v.frame) hidden=\(v.isHidden)")
-                for c in v.subviews { dump(c, depth + 1) }
-            }
-            dump(stack, 0)
-            try? lines.joined(separator: "\n").write(to: ScreenshotTests.outputDir.appendingPathComponent("debug-\(name).txt"), atomically: true, encoding: .utf8)
-        }
         let size = CGSize(width: width, height: stack.frame.height)
         let image = UIGraphicsImageRenderer(size: size).image { ctx in vc.view.layer.render(in: ctx.cgContext) }
         if let data = image.pngData() {
