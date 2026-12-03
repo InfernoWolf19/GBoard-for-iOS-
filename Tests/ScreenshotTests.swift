@@ -40,8 +40,8 @@ final class ScreenshotTests: XCTestCase {
         vc.view.layoutIfNeeded()
         let height = stack.frame.height
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height))
-        let image = renderer.image { _ in
-            vc.view.drawHierarchy(in: CGRect(x: 0, y: 0, width: width, height: height), afterScreenUpdates: true)
+        let image = renderer.image { ctx in
+            vc.view.layer.render(in: ctx.cgContext)
         }
         if let data = image.pngData() {
             try? data.write(to: Self.outputDir.appendingPathComponent("\(name).png"))
