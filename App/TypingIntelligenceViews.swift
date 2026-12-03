@@ -267,8 +267,18 @@ struct FeedbackView: View {
             Section {
                 Callout(symbol: "lock.open.fill", tint: .blue, title: "Needs Full Access",
                         text: "iOS only lets a keyboard use the Taptic Engine and the speaker when Full Access is on. Without it the keyboard stays silent and still. OpenBoard has no networking code, so Full Access never sends your typing anywhere.")
-                    .listRowInsets(EdgeInsets(top: DS.s3, leading: DS.s4, bottom: DS.s3, trailing: DS.s4))
+                    .listRowInsets(EdgeInsets(top: DS.s3, leading: DS.s4, bottom: 0, trailing: DS.s4))
                     .listRowBackground(Color.clear)
+                if !SettingsStore.isSharedContainerAvailable {
+                    Callout(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Switch them on in the keyboard",
+                            text: "This installation can’t share settings with the keyboard, so the switches on this page won’t reach it. Turn sounds and haptics on from the keyboard’s ⚙︎ panel (tap ⌄ › ⚙︎ in its toolbar), and allow Full Access.")
+                        .listRowInsets(EdgeInsets(top: DS.s2, leading: DS.s4, bottom: DS.s3, trailing: DS.s4))
+                        .listRowBackground(Color.clear)
+                } else {
+                    SyncStatusCard()
+                        .listRowInsets(EdgeInsets(top: DS.s2, leading: DS.s4, bottom: DS.s3, trailing: DS.s4))
+                        .listRowBackground(Color.clear)
+                }
                 Button { openAppSettings() } label: {
                     Label("Open Settings", systemImage: "gearshape").frame(minHeight: 44)
                 }

@@ -229,3 +229,20 @@ struct DataActionButton: View {
 func openAppSettings() {
     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
 }
+
+/// Tells the user whether this installation can hand settings to the keyboard (App Group present).
+struct SyncStatusCard: View {
+    private var available: Bool { SettingsStore.isSharedContainerAvailable }
+
+    var body: some View {
+        if available {
+            Callout(symbol: "checkmark.circle.fill", tint: .green, title: "Settings sync to the keyboard ✓",
+                    text: "Changes you make here reach the keyboard. Changes made inside the keyboard’s own ⚙︎ panel only show up here if you granted Full Access.")
+                .accessibilityIdentifier("sync.status.ok")
+        } else {
+            Callout(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Settings can’t reach the keyboard",
+                    text: "Your installation can’t share settings with the keyboard (common when sideloading with a free Apple ID). Change settings from the keyboard itself: tap ⌄ › ⚙︎ in the keyboard’s toolbar.")
+                .accessibilityIdentifier("sync.status.unavailable")
+        }
+    }
+}

@@ -15,6 +15,14 @@ struct PrivacyView: View {
                     .listRowBackground(Color.clear)
             }
 
+            Section {
+                SyncStatusCard()
+                    .listRowInsets(EdgeInsets(top: DS.s2, leading: DS.s4, bottom: DS.s2, trailing: DS.s4))
+                    .listRowBackground(Color.clear)
+            } header: {
+                Text("Settings sync")
+            }
+
             Section("Where your data lives") {
                 InfoRow(symbol: "gearshape.fill", color: .gray, title: "Your settings",
                         text: "Theme, toggles, shortcuts, dictionary and pinned phrases. Stored in a storage area shared only between this app and the OpenBoard keyboard. Only this app writes to it; the keyboard just reads.")

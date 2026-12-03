@@ -62,6 +62,12 @@ struct HomeView: View {
                 Text("This is the real keyboard. It updates the moment you change a setting.")
             }
 
+            Section {
+                SyncStatusCard()
+                    .listRowInsets(EdgeInsets(top: DS.s2, leading: DS.s4, bottom: DS.s2, trailing: DS.s4))
+                    .listRowBackground(Color.clear)
+            }
+
             if !setupDone {
                 Section {
                     Button { model.setup = SetupRequest(step: 1) } label: {
