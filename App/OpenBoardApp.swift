@@ -3,6 +3,12 @@ import SwiftUI
 @main
 struct OpenBoardApp: App {
     var body: some Scene {
-        WindowGroup { SettingsView() }
+        WindowGroup {
+            if CommandLine.arguments.contains("-UITestKeyboardHost") {
+                UITestKeyboardHost()
+            } else {
+                SettingsView()
+            }
+        }
     }
 }

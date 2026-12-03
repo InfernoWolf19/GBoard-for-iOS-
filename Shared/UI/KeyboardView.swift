@@ -263,6 +263,7 @@ final class KeyboardView: UIView {
             key.configure(title: title, symbol: symbol, fontSize: size, weight: weight,
                           variant: variant, theme: theme, cornerRadius: radius)
             key.accessibilityLabel = accessibility
+            key.accessibilityIdentifier = "ob-key-" + accessibility // stable handle for XCUITest (UITests/)
         }
     }
 

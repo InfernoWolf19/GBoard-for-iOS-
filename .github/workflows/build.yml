@@ -68,3 +68,58 @@ jobs:
           path: |
             test.log
             build.log
+
+  # End-to-end: the REAL keyboard extension, enabled in a simulator, typed on with real touches by XCUITest.
+  # Separate job so unit-test feedback above stays fast. See docs/E2E.md.
+  e2e:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "Using simulator $UDID"
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Enable keyboard in simulator and run UI tests
+        run: scripts/e2e-simulator.sh "$SIM_UDID"
+
+      - name: Export screenshots from xcresult
+        if: always()
+        run: scripts/e2e-export-shots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: |
+            e2e-out/screenshots/
+            e2e-out/sim-final.png
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-xcresult
+          path: |
+            e2e-out/*.xcresult
+            e2e-out/failed-probes/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-logs
+          path: |
+            e2e-out/*.log
+            e2e-out/*.txt
+            e2e-out/crashes/
+          if-no-files-found: ignore

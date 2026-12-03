@@ -62,6 +62,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard.tests
+  OpenBoardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: OpenBoard
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard.uitests
+        TEST_TARGET_NAME: OpenBoard
 schemes:
   OpenBoard:
     build:
@@ -70,3 +81,11 @@ schemes:
         OpenBoardKeyboard: all
     test:
       targets: [OpenBoardTests]
+  OpenBoardUI:
+    build:
+      targets:
+        OpenBoard: all
+        OpenBoardKeyboard: all
+        OpenBoardUITests: [test]
+    test:
+      targets: [OpenBoardUITests]

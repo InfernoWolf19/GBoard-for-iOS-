@@ -53,6 +53,7 @@ final class SuggestionBarView: UIView {
             b.titleLabel?.lineBreakMode = .byTruncatingTail
             b.contentEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
             b.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
+            b.accessibilityIdentifier = "ob-suggestion-\(slots.count)" // stable handle for XCUITest
             slots.append(b)
             stack.addArrangedSubview(b)
         }
@@ -81,6 +82,7 @@ final class SuggestionBarView: UIView {
         actionsButton.setImage(UIImage(systemName: "sparkles",
                                        withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)), for: .normal)
         actionsButton.accessibilityLabel = "AI actions"
+        actionsButton.accessibilityIdentifier = "ob-ai-actions"
         actionsButton.showsMenuAsPrimaryAction = true
         actionsButton.translatesAutoresizingMaskIntoConstraints = false
         addSubview(actionsButton)
