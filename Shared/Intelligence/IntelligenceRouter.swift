@@ -183,11 +183,11 @@ final class IntelligenceRouter {
 
     // MARK: - Helpers
 
-    static func isPlainWord(_ s: String) -> Bool {
+    nonisolated static func isPlainWord(_ s: String) -> Bool {
         !s.isEmpty && s.count <= 24 && s.allSatisfy { $0.isLetter || $0 == "'" }
     }
 
-    static func merge(ai: [String], local: [String], prefix: String, limit: Int) -> [String] {
+    nonisolated static func merge(ai: [String], local: [String], prefix: String, limit: Int) -> [String] {
         let pre = prefix.lowercased()
         let cleanedAI = ai.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { isPlainWord($0) && (pre.isEmpty || $0.lowercased().hasPrefix(pre)) }
