@@ -47,18 +47,16 @@ final class EmojiPanelView: UIView, UICollectionViewDataSource, UICollectionView
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         toolbar.addArrangedSubview(backButton)
 
-        let icons = ["🕘"] + EmojiData.categories.map(\.icon)
+        let icons = ["clock"] + EmojiData.categories.map(\.icon)
         for (i, icon) in icons.enumerated() {
             let b = UIButton(type: .system)
-            b.setTitle(icon, for: .normal)
-            b.titleLabel?.font = .systemFont(ofSize: 18)
+            b.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)), for: .normal)
             b.tag = i
             b.addTarget(self, action: #selector(categoryTapped(_:)), for: .touchUpInside)
             toolbar.addArrangedSubview(b)
             toolbarButtons.append(b)
         }
-        deleteButton.setTitle("⌫", for: .normal)
-        deleteButton.titleLabel?.font = .systemFont(ofSize: 18)
+        deleteButton.setImage(UIImage(systemName: "delete.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)), for: .normal)
         deleteButton.addTarget(self, action: #selector(deleteTapped), for: .touchUpInside)
         toolbar.addArrangedSubview(deleteButton)
 
@@ -81,7 +79,8 @@ final class EmojiPanelView: UIView, UICollectionViewDataSource, UICollectionView
         self.theme = theme
         backgroundColor = theme.background.uiColor
         backButton.setTitleColor(theme.accent.uiColor, for: .normal)
-        deleteButton.setTitleColor(theme.text.uiColor, for: .normal)
+        deleteButton.tintColor = theme.text.uiColor
+        toolbarButtons.forEach { $0.tintColor = theme.text.uiColor }
         updateToolbarHighlight()
         collection.reloadData()
     }

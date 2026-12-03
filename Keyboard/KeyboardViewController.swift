@@ -35,7 +35,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            suggestionBar.heightAnchor.constraint(equalToConstant: 40),
+            suggestionBar.heightAnchor.constraint(equalToConstant: SuggestionBarView.height),
             emojiPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
         ])
         reloadSettings()
@@ -89,6 +89,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         keyboardView.feedbackAllowed = hasFullAccess
         suggestionBar.apply(theme: theme)
         suggestionBar.isHidden = !settings.showSuggestions
+        keyboardView.topOverflowAllowance = settings.showSuggestions ? SuggestionBarView.height : 0
         suggestionBar.actionsVisible = settings.aiRewriteActions
         rebuildActionsMenu()
     }
@@ -332,7 +333,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             let type = textDocumentProxy.autocapitalizationType ?? .none
             keyboardView.shiftState = TypingLogic.shouldCapitalize(before: before, type: type) ? .on : .off
         }
-        keyboardView.returnTitle = Self.returnTitle(for: textDocumentProxy.returnKeyType ?? .default)
+        let returnType = textDocumentProxy.returnKeyType ?? .default
+        keyboardView.returnTitle = Self.returnTitle(for: returnType)
+        keyboardView.returnProminent = Self.isProminent(returnType)
         updateSuggestions(before: before)
     }
 
@@ -422,6 +425,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         }
         lastCorrection = nil
         refreshState()
+    }
+
+    private static func isProminent(_ type: UIReturnKeyType) -> Bool {
+        switch type {
+        case .go, .search, .google, .yahoo, .send, .done, .join, .route: return true
+        default: return false
+        }
     }
 
     private static func returnTitle(for type: UIReturnKeyType) -> String {

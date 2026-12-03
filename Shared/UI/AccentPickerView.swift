@@ -12,6 +12,7 @@ final class AccentPickerView: UIView {
         self.options = options
         self.theme = theme
         super.init(frame: CGRect(x: 0, y: 0, width: CGFloat(options.count) * 36 + 8, height: 50))
+        isUserInteractionEnabled = false
         backgroundColor = theme.key.uiColor
         layer.cornerRadius = 8
         layer.shadowColor = UIColor.black.cgColor
@@ -41,15 +42,7 @@ final class AccentPickerView: UIView {
         for (i, l) in labels.enumerated() {
             let on = (i == highlighted)
             l.backgroundColor = on ? theme.accent.uiColor : .clear
-            l.textColor = on ? (theme.isLightAccentContrastDark ? .black : .white) : theme.text.uiColor
+            l.textColor = on ? KeyView.contrastingText(for: theme.accent) : theme.text.uiColor
         }
-    }
-}
-
-private extension Theme {
-    /// Choose black text on bright accent colors.
-    var isLightAccentContrastDark: Bool {
-        let luminance = 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b
-        return luminance > 0.6
     }
 }

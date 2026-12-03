@@ -13,6 +13,8 @@ extension KeyboardViewDelegate {
     func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint]) {}
 }
 
+/// The key grid. Every touch is handled here (not by individual keys): it is routed to the nearest key, so
+/// there are no dead zones between keys, fast multi-finger typing works, and you can slide to correct a key.
 final class KeyboardView: UIView {
     weak var delegate: KeyboardViewDelegate?
 
@@ -20,61 +22,75 @@ final class KeyboardView: UIView {
     private(set) var settings = KeyboardSettings()
     private(set) var theme = Theme.light
 
-    var shiftState: ShiftState = .off { didSet { if shiftState != oldValue { refreshTitles() } } }
-    var returnTitle: String = "return" { didSet { if returnTitle != oldValue { refreshTitles() } } }
-    var showsGlobeKey: Bool = true { didSet { if showsGlobeKey != oldValue { rebuild() } } }
+    var shiftState: ShiftState = .off { didSet { if shiftState != oldValue { refreshKeys() } } }
+    var returnTitle: String = "return" { didSet { if returnTitle != oldValue { refreshKeys() } } }
+    /// True for Go / Search / Send / Done: the return key is drawn in the accent colour.
+    var returnProminent = false { didSet { if returnProminent != oldValue { refreshKeys() } } }
+    var showsGlobeKey = true { didSet { if showsGlobeKey != oldValue { rebuild() } } }
     /// Haptics and sounds are only active when the user has granted Full Access (set by the controller).
     var feedbackAllowed = false
-    /// Set by the controller to temporarily show the keyboard at full width.
+    /// Space above this view (the suggestion bar) that key balloons may extend into.
+    var topOverflowAllowance: CGFloat = 0
     var forceFullWidth = false { didSet { if forceFullWidth != oldValue { updateWidthConstraints() } } }
 
-    /// Frames of letter keys in this view's coordinate space (for glide typing).
     private(set) var letterKeyCenters: [String: CGPoint] = [:]
-    /// Average letter-key width, measured from the laid-out keys (used to scale glide matching).
     private(set) var measuredKeyWidth: CGFloat = 0
-    var keyWidthEstimate: CGFloat { measuredKeyWidth > 0 ? measuredKeyWidth : (bounds.width * oneHandedFactor) / 10.8 }
+    var keyWidthEstimate: CGFloat { measuredKeyWidth > 0 ? measuredKeyWidth : bounds.width / 10.8 }
 
+    // Layout
     private let rowsStack = UIStackView()
-    private var keyButtons: [KeyButton] = []
-    private var repeatTimer: Timer?
+    private(set) var keyViews: [KeyView] = []
+    private var frameCache: [(KeyView, CGRect)]?
     private var heightConstraint: NSLayoutConstraint!
     private var widthConstraint: NSLayoutConstraint?
     private var leadingConstraint: NSLayoutConstraint!
     private var trailingConstraint: NSLayoutConstraint!
-    private let sideButton = UIButton(type: .system)
-    private let previewBubble = UILabel()
-    private var accentPicker: AccentPickerView?
-    private let glide = GlideGestureRecognizer()
-    private let trailLayer = CAShapeLayer()
     private var sideLeading: NSLayoutConstraint!
     private var sideTrailing: NSLayoutConstraint!
-    private let rowSpacing: CGFloat = 10
+    private let sideButton = UIButton(type: .system)
+    private let trailLayer = CAShapeLayer()
 
-    private var oneHandedFactor: CGFloat {
-        (settings.oneHanded != .off && !forceFullWidth) ? 0.84 : 1
+    // Touch tracking
+    private final class Track {
+        var key: KeyView?
+        var path: [CGPoint]
+        var isGlide = false
+        var allowsGlide = false
+        var firedOnPress = false
+        var picker: AccentPickerView?
+        var preview: KeyPreviewView?
+        var longPressTimer: Timer?
+        var repeatTimer: Timer?
+        init(path: [CGPoint]) { self.path = path }
     }
+    private var tracks: [AnyHashable: Track] = [:]
+
+    private var oneHandedFactor: CGFloat { (settings.oneHanded != .off && !forceFullWidth) ? 0.84 : 1 }
+
+    // MARK: - Init
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = false
+        isMultipleTouchEnabled = true
+
         rowsStack.axis = .vertical
         rowsStack.distribution = .fillEqually
-        rowsStack.spacing = rowSpacing
+        rowsStack.spacing = 0
+        rowsStack.isUserInteractionEnabled = false
         rowsStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(rowsStack)
 
-        leadingConstraint = rowsStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3)
-        trailingConstraint = rowsStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3)
+        leadingConstraint = rowsStack.leadingAnchor.constraint(equalTo: leadingAnchor)
+        trailingConstraint = rowsStack.trailingAnchor.constraint(equalTo: trailingAnchor)
         heightConstraint = heightAnchor.constraint(equalToConstant: 216)
-        heightConstraint.priority = .required
         NSLayoutConstraint.activate([
-            rowsStack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            rowsStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            rowsStack.topAnchor.constraint(equalTo: topAnchor),
+            rowsStack.bottomAnchor.constraint(equalTo: bottomAnchor),
             leadingConstraint, trailingConstraint, heightConstraint,
         ])
 
-        sideButton.setTitle("⤢", for: .normal)
-        sideButton.titleLabel?.font = .systemFont(ofSize: 20)
+        sideButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
         sideButton.accessibilityLabel = "Full width keyboard"
         sideButton.addTarget(self, action: #selector(sideTapped), for: .touchUpInside)
         sideButton.translatesAutoresizingMaskIntoConstraints = false
@@ -85,46 +101,45 @@ final class KeyboardView: UIView {
         NSLayoutConstraint.activate([
             sideButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             sideButton.widthAnchor.constraint(equalToConstant: 36),
+            sideButton.heightAnchor.constraint(equalToConstant: 44),
         ])
 
-        previewBubble.textAlignment = .center
-        previewBubble.layer.cornerRadius = 8
-        previewBubble.clipsToBounds = true
-        previewBubble.isHidden = true
-        addSubview(previewBubble)
-
         trailLayer.fillColor = nil
-        trailLayer.lineWidth = 5
+        trailLayer.lineWidth = 6
         trailLayer.lineCap = .round
         trailLayer.lineJoin = .round
         trailLayer.zPosition = 20
         layer.addSublayer(trailLayer)
-        glide.startAllowed = { [weak self] p in self?.glideMayStart(at: p) ?? false }
-        glide.addTarget(self, action: #selector(glideChanged(_:)))
-        addGestureRecognizer(glide)
 
-        apply(settings: KeyboardSettings(), theme: .light)
+        rebuild()
+        updateWidthConstraints()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    deinit { tracks.values.forEach { invalidateTimers($0) } }
+
     // MARK: - Configuration
+
+    /// Total keyboard height; constant across modes so the keyboard never jumps.
+    static func height(for settings: KeyboardSettings) -> CGFloat {
+        (settings.showNumberRow ? 244 : 218) * CGFloat(settings.keyHeightScale)
+    }
 
     func apply(settings newSettings: KeyboardSettings, theme newTheme: Theme) {
         let layoutChanged = newSettings.showNumberRow != settings.showNumberRow
-            || newSettings.oneHanded != settings.oneHanded
             || newSettings.keyHeightScale != settings.keyHeightScale
-            || newSettings.fontScale != settings.fontScale
-            || newSettings.longPressAccents != settings.longPressAccents
         settings = newSettings
         theme = newTheme
         backgroundColor = theme.background.uiColor
-        if layoutChanged { rebuild() } else { restyle() }
+        heightConstraint.constant = Self.height(for: settings)
+        if layoutChanged { rebuild() } else { refreshKeys() }
         updateWidthConstraints()
     }
 
     func setMode(_ newMode: KeyboardMode) {
         guard newMode != mode else { return }
+        cancelAllTouches()
         mode = newMode
         rebuild()
     }
@@ -138,11 +153,7 @@ final class KeyboardView: UIView {
         if narrow {
             widthConstraint = rowsStack.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.84)
             widthConstraint?.isActive = true
-            if settings.oneHanded == .left {
-                leadingConstraint.isActive = true
-            } else {
-                trailingConstraint.isActive = true
-            }
+            (settings.oneHanded == .left ? leadingConstraint : trailingConstraint).isActive = true
         } else {
             leadingConstraint.isActive = true
             trailingConstraint.isActive = true
@@ -150,41 +161,38 @@ final class KeyboardView: UIView {
         sideButton.isHidden = !narrow
         sideTrailing.isActive = narrow && settings.oneHanded == .left
         sideLeading.isActive = narrow && settings.oneHanded == .right
+        sideButton.tintColor = theme.accent.uiColor
+        frameCache = nil
     }
 
     // MARK: - Building
 
-    private var rowHeight: CGFloat { 46 * CGFloat(settings.keyHeightScale) }
-
-    /// Total height for the given settings; used by the app's preview.
-    static func height(for settings: KeyboardSettings) -> CGFloat {
-        let rows = settings.showNumberRow ? 5 : 4
-        return CGFloat(rows) * 46 * CGFloat(settings.keyHeightScale) + CGFloat(rows - 1) * 10 + 12
-    }
-
     private func rebuild() {
+        cancelAllTouches()
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        keyButtons.removeAll()
+        keyViews.removeAll()
+        frameCache = nil
 
         let rows = KeyboardLayout.rows(for: mode, showsGlobe: showsGlobeKey,
                                        showsNumberRow: settings.showNumberRow && mode == .letters)
-        heightConstraint.constant = CGFloat(rows.count) * rowHeight + CGFloat(rows.count - 1) * rowSpacing + 12
-
         for row in rows {
             let rowStack = UIStackView()
             rowStack.axis = .horizontal
             rowStack.distribution = .fill
-            rowStack.spacing = 6
-
+            rowStack.spacing = 0
             var views: [(UIView, CGFloat)] = []
             for item in row {
                 switch item {
                 case .spacer(let weight):
                     views.append((UIView(), weight))
                 case .key(let action, let weight):
-                    let button = makeButton(for: action)
-                    keyButtons.append(button)
-                    views.append((button, weight))
+                    let key = KeyView(action: action)
+                    key.onActivate = { [weak self] in
+                        guard let self else { return }
+                        self.delegate?.keyboardView(self, didTrigger: action)
+                    }
+                    keyViews.append(key)
+                    views.append((key, weight))
                 }
             }
             for (view, _) in views { rowStack.addArrangedSubview(view) }
@@ -195,97 +203,227 @@ final class KeyboardView: UIView {
             }
             rowsStack.addArrangedSubview(rowStack)
         }
-        refreshTitles()
-        restyle()
+        refreshKeys()
         setNeedsLayout()
-    }
-
-    private func makeButton(for action: KeyAction) -> KeyButton {
-        let button = KeyButton(action: action)
-        switch action {
-        case .globe:
-            button.addTarget(self, action: #selector(globeTouched(_:event:)), for: .allTouchEvents)
-        case .delete:
-            button.addTarget(self, action: #selector(deleteDown(_:)), for: .touchDown)
-            button.addTarget(self, action: #selector(deleteUp(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-        case .character(let c):
-            button.addTarget(self, action: #selector(keyDown(_:)), for: .touchDown)
-            button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-            button.addTarget(self, action: #selector(keyReleased(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-            if settings.longPressAccents, !KeyboardLayout.alternates(for: c, uppercase: false).isEmpty {
-                let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
-                press.minimumPressDuration = 0.35
-                button.addGestureRecognizer(press)
-            }
-        default:
-            button.addTarget(self, action: #selector(keyTapped(_:)), for: .touchUpInside)
-            button.addTarget(self, action: #selector(feedbackOnDown), for: .touchDown)
-        }
-        return button
-    }
-
-    private func restyle() {
-        for button in keyButtons {
-            button.apply(theme: theme, cornerRadius: CGFloat(settings.keyCornerRadius))
-        }
-        previewBubble.backgroundColor = theme.key.uiColor
-        previewBubble.textColor = theme.text.uiColor
-        sideButton.setTitleColor(theme.accent.uiColor, for: .normal)
-        trailLayer.strokeColor = theme.accent.uiColor.withAlphaComponent(0.7).cgColor
     }
 
     private func displayTitle(for c: String) -> String {
         (mode == .letters && shiftState != .off) ? c.uppercased() : c
     }
 
-    private func refreshTitles() {
-        for button in keyButtons {
-            let title: String
-            switch button.action {
-            case .character(let c): title = displayTitle(for: c)
-            case .shift: title = shiftState == .capsLock ? "⇪" : (shiftState == .on ? "⬆︎" : "⇧")
-            case .delete: title = "⌫"
-            case .space: title = "space"
-            case .returnKey: title = returnTitle
-            case .globe: title = "🌐"
-            case .emoji: title = "🙂"
+    private func refreshKeys() {
+        backgroundColor = theme.background.uiColor
+        trailLayer.strokeColor = theme.accent.uiColor.withAlphaComponent(0.65).cgColor
+        sideButton.tintColor = theme.accent.uiColor
+        let scale = CGFloat(settings.fontScale)
+        let radius = CGFloat(settings.keyCornerRadius)
+        for key in keyViews {
+            var title: String?
+            var symbol: String?
+            var size: CGFloat = 16 * scale
+            var weight = UIFont.Weight.medium
+            var variant = KeyView.Variant.special
+            var accessibility = ""
+            switch key.action {
+            case .character(let c):
+                title = displayTitle(for: c); size = 23 * scale; weight = .regular; variant = .normal
+                accessibility = title ?? c
+            case .shift:
+                symbol = shiftState == .capsLock ? "capslock.fill" : (shiftState == .on ? "shift.fill" : "shift")
+                size = 17 * scale
+                variant = shiftState == .off ? .special : .normal
+                accessibility = "shift"
+            case .delete:
+                symbol = "delete.left"; size = 18 * scale; accessibility = "delete"
+            case .space:
+                title = "space"; weight = .regular; variant = .normal; accessibility = "space"
+            case .returnKey:
+                title = returnTitle; variant = returnProminent ? .prominent : .special; accessibility = returnTitle
+            case .globe:
+                symbol = "globe"; size = 18 * scale; accessibility = "next keyboard"
+            case .emoji:
+                symbol = "face.smiling"; size = 18 * scale; accessibility = "emoji"
             case .switchMode(let target):
                 switch target {
                 case .letters: title = "ABC"
                 case .numbers: title = "123"
                 case .symbols: title = "#+="
                 }
+                accessibility = title ?? ""
             }
-            button.setTitle(title, for: .normal)
-            let isChar: Bool = { if case .character = button.action { return true } else { return false } }()
-            let base: CGFloat = isChar ? 22 : 15
-            button.titleLabel?.font = .systemFont(ofSize: base * CGFloat(settings.fontScale), weight: .regular)
-            button.accessibilityLabel = title
+            key.configure(title: title, symbol: symbol, fontSize: size, weight: weight,
+                          variant: variant, theme: theme, cornerRadius: radius)
+            key.accessibilityLabel = accessibility
         }
-        updateLetterKeyCenters()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        updateLetterKeyCenters()
+        frameCache = nil
+        updateLetterKeyData()
     }
 
-    private func updateLetterKeyCenters() {
+    private func updateLetterKeyData() {
         var centers: [String: CGPoint] = [:]
         var widths: [CGFloat] = []
-        for button in keyButtons {
-            guard case .character(let c) = button.action,
-                  c.count == 1, c.first!.isLetter, button.bounds.width > 0 else { continue }
-            centers[c.lowercased()] = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: self)
-            widths.append(button.bounds.width)
+        for (key, rect) in cachedFrames() {
+            guard case .character(let c) = key.action, key.isLetter, rect.width > 0 else { continue }
+            centers[c.lowercased()] = CGPoint(x: rect.midX, y: rect.midY)
+            widths.append(rect.width)
         }
         letterKeyCenters = centers
         if !widths.isEmpty { measuredKeyWidth = widths.reduce(0, +) / CGFloat(widths.count) }
     }
 
-    // MARK: - Feedback
+    // MARK: - Hit testing
 
-    @objc private func feedbackOnDown() { performFeedback() }
+    private func cachedFrames() -> [(KeyView, CGRect)] {
+        if let frameCache { return frameCache }
+        let built = keyViews.compactMap { key -> (KeyView, CGRect)? in
+            guard let parent = key.superview else { return nil }
+            return (key, parent.convert(key.frame, to: self))
+        }
+        frameCache = built
+        return built
+    }
+
+    /// The key a touch at `point` belongs to. Cells tile the keyboard, so the gaps between visible keys belong
+    /// to a neighbour; points in the blank half-key margins of the second row go to the nearest key.
+    func keyView(at point: CGPoint) -> KeyView? {
+        var best: (KeyView, CGFloat)?
+        for (key, rect) in cachedFrames() {
+            let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+            let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+            let d = hypot(dx, dy)
+            if d == 0 { return key }
+            if best == nil || d < best!.1 { best = (key, d) }
+        }
+        guard let best, best.1 <= 24 else { return nil }
+        return best.0
+    }
+
+    // MARK: - Touch entry points
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { touchBegan(id: t, at: t.location(in: self), event: event) }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { touchMoved(id: t, to: t.location(in: self), event: event) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { touchEnded(id: t, at: t.location(in: self), event: event) }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches { touchCancelled(id: t) }
+    }
+
+    // MARK: - Touch state machine (also driven directly by tests)
+
+    func touchBegan(id: AnyHashable, at point: CGPoint, event: UIEvent? = nil) {
+        guard let key = keyView(at: point) else { return }
+        let track = Track(path: [point])
+        track.key = key
+        track.allowsGlide = settings.glideTyping && mode == .letters && tracks.isEmpty && key.isLetter
+        tracks[id] = track
+        key.isPressed = true
+        performFeedback()
+        switch key.action {
+        case .character(let c):
+            showPreview(for: track, key: key, text: displayTitle(for: c))
+            scheduleLongPress(track, id: id)
+        case .delete:
+            track.firedOnPress = true
+            delegate?.keyboardView(self, didTrigger: .delete)
+            startRepeat(track)
+        case .globe:
+            if let event { delegate?.keyboardView(self, requestsNextKeyboardFrom: key, event: event) }
+        default:
+            break
+        }
+    }
+
+    func touchMoved(id: AnyHashable, to point: CGPoint, event: UIEvent? = nil) {
+        guard let track = tracks[id] else { return }
+        track.path.append(point)
+        if track.isGlide { updateTrail(track.path); return }
+        if let picker = track.picker { picker.highlight(atX: point.x - picker.frame.minX); return }
+        if track.allowsGlide, Self.pathLength(track.path) > max(28, keyWidthEstimate * 1.2) {
+            beginGlide(track)
+            return
+        }
+        if let key = track.key, case .globe = key.action, let event {
+            delegate?.keyboardView(self, requestsNextKeyboardFrom: key, event: event)
+        }
+        guard let current = keyView(at: point), current !== track.key else { return }
+        if case .delete? = track.key?.action, track.firedOnPress { return } // stay on delete while held
+        // Slide to a neighbouring key: move the press (and balloon) without firing anything yet.
+        track.longPressTimer?.invalidate()
+        track.longPressTimer = nil
+        track.key?.isPressed = false
+        track.preview?.removeFromSuperview()
+        track.preview = nil
+        track.key = current
+        current.isPressed = true
+        if case .character(let c) = current.action {
+            showPreview(for: track, key: current, text: displayTitle(for: c))
+            scheduleLongPress(track, id: id)
+        }
+    }
+
+    func touchEnded(id: AnyHashable, at point: CGPoint, event: UIEvent? = nil) {
+        guard let track = tracks.removeValue(forKey: id) else { return }
+        track.path.append(point)
+        defer { finish(track) }
+        if track.isGlide {
+            delegate?.keyboardView(self, didFinishGlide: track.path)
+            return
+        }
+        if let picker = track.picker {
+            if case .character(let c)? = track.key?.action {
+                let choice = picker.highlighted.map { picker.options[$0] } ?? displayTitle(for: c)
+                delegate?.keyboardView(self, didTrigger: .character(choice))
+            }
+            return
+        }
+        guard let key = keyView(at: point) ?? track.key else { return }
+        switch key.action {
+        case .delete where track.firedOnPress: return
+        case .globe:
+            if let event { delegate?.keyboardView(self, requestsNextKeyboardFrom: key, event: event) }
+        default:
+            delegate?.keyboardView(self, didTrigger: key.action)
+        }
+    }
+
+    func touchCancelled(id: AnyHashable) {
+        guard let track = tracks.removeValue(forKey: id) else { return }
+        finish(track)
+    }
+
+    func cancelAllTouches() {
+        for track in tracks.values { finish(track) }
+        tracks.removeAll()
+    }
+
+    private func finish(_ track: Track) {
+        invalidateTimers(track)
+        track.key?.isPressed = false
+        track.preview?.removeFromSuperview()
+        track.preview = nil
+        track.picker?.removeFromSuperview()
+        track.picker = nil
+        if track.isGlide { trailLayer.path = nil }
+    }
+
+    private func invalidateTimers(_ track: Track) {
+        track.longPressTimer?.invalidate(); track.longPressTimer = nil
+        track.repeatTimer?.invalidate(); track.repeatTimer = nil
+    }
+
+    // MARK: - Press effects
 
     private func performFeedback() {
         guard feedbackAllowed else { return }
@@ -301,122 +439,85 @@ final class KeyboardView: UIView {
         if settings.soundClicks { AudioServicesPlaySystemSound(1104) }
     }
 
-    // MARK: - Touch handling
-
-    @objc private func keyDown(_ sender: KeyButton) {
-        performFeedback()
-        guard settings.keyPopups, case .character(let c) = sender.action else { return }
-        showPreview(for: sender, text: displayTitle(for: c))
-    }
-
-    @objc private func keyReleased(_ sender: KeyButton) {
-        previewBubble.isHidden = true
-    }
-
-    @objc private func keyTapped(_ sender: KeyButton) {
-        previewBubble.isHidden = true
-        delegate?.keyboardView(self, didTrigger: sender.action)
-    }
-
-    @objc private func globeTouched(_ sender: KeyButton, event: UIEvent) {
-        delegate?.keyboardView(self, requestsNextKeyboardFrom: sender, event: event)
-    }
-
-    @objc private func sideTapped() {
-        delegate?.keyboardViewRequestsFullWidth(self)
-    }
-
-    @objc private func deleteDown(_ sender: KeyButton) {
-        performFeedback()
-        delegate?.keyboardView(self, didTrigger: .delete)
-        repeatTimer?.invalidate()
-        repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
+    private func startRepeat(_ track: Track) {
+        track.repeatTimer?.invalidate()
+        track.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self, weak track] _ in
+            guard let self, let track else { return }
+            track.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { [weak self] _ in
                 guard let self else { return }
                 self.delegate?.keyboardView(self, didTrigger: .delete)
             }
         }
     }
 
-    @objc private func deleteUp(_ sender: KeyButton) {
-        repeatTimer?.invalidate()
-        repeatTimer = nil
+    private func showPreview(for track: Track, key: KeyView, text: String) {
+        guard settings.keyPopups else { return }
+        let preview = KeyPreviewView()
+        let keyRect = key.convert(key.bodyFrame, to: self)
+        preview.show(text: text, keyRect: keyRect, container: bounds, minY: -topOverflowAllowance + 2,
+                     theme: theme, fontSize: 30 * CGFloat(settings.fontScale))
+        addSubview(preview)
+        track.preview = preview
     }
 
-    // MARK: - Glide typing
+    // MARK: - Long press accents
 
-    private func glideMayStart(at point: CGPoint) -> Bool {
-        guard settings.glideTyping, mode == .letters, accentPicker == nil else { return false }
-        return keyButtons.contains { button in
-            guard case .character(let c) = button.action, c.count == 1, c.first!.isLetter else { return false }
-            return button.convert(button.bounds, to: self).contains(point)
+    private func scheduleLongPress(_ track: Track, id: AnyHashable) {
+        track.longPressTimer?.invalidate()
+        track.longPressTimer = nil
+        guard settings.longPressAccents, case .character(let c)? = track.key?.action,
+              !KeyboardLayout.alternates(for: c, uppercase: false).isEmpty else { return }
+        track.longPressTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            self?.fireLongPress(id: id)
         }
     }
 
-    @objc private func glideChanged(_ g: GlideGestureRecognizer) {
-        switch g.state {
-        case .began, .changed:
-            previewBubble.isHidden = true
-            let path = UIBezierPath()
-            if let first = g.path.first {
-                path.move(to: first)
-                for p in g.path.dropFirst() { path.addLine(to: p) }
-            }
-            trailLayer.path = path.cgPath
-        case .ended:
-            let points = g.path
-            trailLayer.path = nil
-            delegate?.keyboardView(self, didFinishGlide: points)
-        default:
-            trailLayer.path = nil
+    /// Shows the accent strip for a held key. Called by the timer; tests call it directly.
+    func fireLongPress(id: AnyHashable) {
+        guard let track = tracks[id], !track.isGlide, track.picker == nil, let key = track.key,
+              case .character(let c) = key.action else { return }
+        let options = KeyboardLayout.alternates(for: c, uppercase: mode == .letters && shiftState != .off)
+        guard !options.isEmpty else { return }
+        track.preview?.removeFromSuperview()
+        track.preview = nil
+        let picker = AccentPickerView(options: options, theme: theme)
+        let keyRect = key.convert(key.bodyFrame, to: self)
+        let x = min(max(keyRect.midX - picker.bounds.width / 2, 2), bounds.width - picker.bounds.width - 2)
+        let y = max(keyRect.minY - picker.bounds.height - 6, -topOverflowAllowance + 2)
+        picker.frame.origin = CGPoint(x: x, y: y)
+        addSubview(picker)
+        track.picker = picker
+        performFeedback()
+    }
+
+    // MARK: - Glide
+
+    static func pathLength(_ path: [CGPoint]) -> CGFloat {
+        guard path.count > 1 else { return 0 }
+        var total: CGFloat = 0
+        for i in 1..<path.count { total += hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y) }
+        return total
+    }
+
+    private func beginGlide(_ track: Track) {
+        track.isGlide = true
+        invalidateTimers(track)
+        track.key?.isPressed = false
+        track.preview?.removeFromSuperview()
+        track.preview = nil
+        updateTrail(track.path)
+    }
+
+    private func updateTrail(_ points: [CGPoint]) {
+        let path = UIBezierPath()
+        if let first = points.first {
+            path.move(to: first)
+            for p in points.dropFirst() { path.addLine(to: p) }
         }
+        trailLayer.path = path.cgPath
     }
 
-    // MARK: - Popups
+    // MARK: - Side button
 
-    private func showPreview(for key: KeyButton, text: String) {
-        let rect = key.convert(key.bounds, to: self)
-        let w = max(rect.width * 1.5, 46)
-        let h: CGFloat = 54
-        let x = min(max(rect.midX - w / 2, 0), bounds.width - w)
-        previewBubble.frame = CGRect(x: x, y: rect.minY - h - 2, width: w, height: h)
-        previewBubble.font = .systemFont(ofSize: 30 * CGFloat(settings.fontScale))
-        previewBubble.text = text
-        previewBubble.isHidden = false
-        bringSubviewToFront(previewBubble)
-    }
-
-    @objc private func longPressed(_ gesture: UILongPressGestureRecognizer) {
-        guard let key = gesture.view as? KeyButton, case .character(let c) = key.action else { return }
-        switch gesture.state {
-        case .began:
-            previewBubble.isHidden = true
-            let options = KeyboardLayout.alternates(for: c, uppercase: mode == .letters && shiftState != .off)
-            guard !options.isEmpty else { return }
-            let picker = AccentPickerView(options: options, theme: theme)
-            let rect = key.convert(key.bounds, to: self)
-            let x = min(max(rect.midX - picker.bounds.width / 2, 0), bounds.width - picker.bounds.width)
-            picker.frame.origin = CGPoint(x: x, y: rect.minY - picker.bounds.height - 4)
-            addSubview(picker)
-            accentPicker = picker
-            performFeedback()
-        case .changed:
-            guard let picker = accentPicker else { return }
-            let p = gesture.location(in: picker)
-            picker.highlight(atX: p.x)
-        case .ended:
-            if let picker = accentPicker {
-                let choice = picker.highlighted.map { picker.options[$0] } ?? displayTitle(for: c)
-                delegate?.keyboardView(self, didTrigger: .character(choice))
-            }
-            accentPicker?.removeFromSuperview()
-            accentPicker = nil
-        default:
-            accentPicker?.removeFromSuperview()
-            accentPicker = nil
-        }
-    }
-
-    deinit { repeatTimer?.invalidate() }
+    @objc private func sideTapped() { delegate?.keyboardViewRequestsFullWidth(self) }
 }

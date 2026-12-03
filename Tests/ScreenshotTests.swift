@@ -23,7 +23,7 @@ final class ScreenshotTests: XCTestCase {
         let stack = UIStackView(arrangedSubviews: [bar, keyboard])
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
-        bar.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        bar.heightAnchor.constraint(equalToConstant: SuggestionBarView.height).isActive = true
 
         let vc = UIViewController()
         vc.overrideUserInterfaceStyle = style
