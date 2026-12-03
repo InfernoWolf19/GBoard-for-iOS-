@@ -64,6 +64,10 @@ final class TypingCoordinator {
 
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
+    /// Own record of the keystrokes, because the proxy's `documentContextBeforeInput` can lag behind our own
+    /// insertions inside a keyboard extension (fast double-space would then be missed).
+    private var lastTypedWordChar = false
+    private var spaceAfterWord = false
     private var pendingVerify: (word: String, preceding: String)?
     private var verifyTask: Task<Void, Never>?
 
@@ -80,11 +84,14 @@ final class TypingCoordinator {
 
     func handle(_ action: KeyAction, now: Date = Date()) {
         if case .shift = action {} else { lastGlide = nil }
+        let pendingSpaceAfterWord = spaceAfterWord
+        spaceAfterWord = false
+        defer { if case .character = action {} else { lastTypedWordChar = false } }
         switch action {
         case .character(let c): typeCharacter(c)
         case .shift: tapShift(now: now)
         case .delete: backspace()
-        case .space: space(now: now)
+        case .space: space(now: now, afterWord: pendingSpaceAfterWord)
         case .returnKey:
             finishWord(trailing: "\n")
             proxy.insertText("\n")
@@ -97,6 +104,7 @@ final class TypingCoordinator {
         if isWordChar { lastCorrection = nil } else { finishWord(trailing: c) }
         let upper = mode == .letters && shiftState != .off
         proxy.insertText(upper ? c.uppercased() : c)
+        lastTypedWordChar = c.last.map { $0.isLetter || $0.isNumber } ?? false
         if shiftState == .on { shiftState = .off; shiftIsAuto = false }
         if c.count == 1, ".!?".contains(c) { scheduleSmartFix() }
     }
@@ -111,18 +119,20 @@ final class TypingCoordinator {
         }
     }
 
-    private func space(now: Date) {
+    private func space(now: Date, afterWord: Bool) {
         let before = proxy.documentContextBeforeInput
-        if settings.doubleSpacePeriod, now.timeIntervalSince(lastSpaceTap) < 1.0,
-           TypingLogic.allowsDoubleSpacePeriod(before: before) {
+        let quick = now.timeIntervalSince(lastSpaceTap) < 1.0
+        if settings.doubleSpacePeriod, quick, afterWord || TypingLogic.allowsDoubleSpacePeriod(before: before) {
             proxy.deleteBackward()
             proxy.insertText(". ")
             lastCorrection = nil
             pendingVerify = nil
         } else {
+            let wordBefore = lastTypedWordChar
             finishWord(trailing: " ")
             proxy.insertText(" ")
             scheduleVerifyIfNeeded()
+            spaceAfterWord = wordBefore
         }
         lastSpaceTap = now
     }

@@ -396,4 +396,43 @@ final class TypingCoordinatorTests: XCTestCase {
         coordinator.handle(.character("."))
         XCTAssertFalse(asked)
     }
+
+    // MARK: - Proxy lag
+
+    /// Inside a keyboard extension the proxy can report the text from before our latest insertion.
+    final class LaggingProxy: TextProxy {
+        var text = ""
+        private var reported = ""
+        var documentContextBeforeInput: String? { reported.isEmpty ? nil : reported }
+        var selectedText: String? { nil }
+        func insertText(_ t: String) { reported = text; text += t }
+        func deleteBackward() { if !text.isEmpty { text.removeLast() }; reported = text }
+    }
+
+    func testDoubleSpaceWorksEvenWhenTheProxyLags() {
+        let lag = LaggingProxy()
+        let engine = LocalEngine(spell: FakeSpell(dictionary: dictionary, guesses: guesses), user: UserLanguageModel(fileURL: nil))
+        let c = TypingCoordinator(proxy: lag, router: IntelligenceRouter(local: engine))
+        c.aiAvailable = { false }
+        let t = Date()
+        for ch in "hello" { c.handle(.character(String(ch)), now: t) }
+        c.handle(.space, now: t)
+        c.handle(.space, now: t.addingTimeInterval(0.2))
+        XCTAssertEqual(lag.text, "hello. ")
+    }
+
+    func testDoubleSpaceNotAfterPunctuationOrSecondTimeRound() {
+        let t = Date()
+        type("hi.")
+        coordinator.handle(.space, now: t)
+        coordinator.handle(.space, now: t.addingTimeInterval(0.2))
+        XCTAssertEqual(proxy.text, "hi.  ", "no period after punctuation")
+        proxy.text = ""
+        type("ok")
+        coordinator.handle(.space, now: t)
+        coordinator.handle(.space, now: t.addingTimeInterval(0.2))
+        coordinator.handle(.space, now: t.addingTimeInterval(0.4))
+        XCTAssertEqual(proxy.text, "ok.  ", "third space is just a space")
+    }
 }
+
