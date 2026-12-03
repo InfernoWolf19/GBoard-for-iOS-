@@ -19,6 +19,7 @@ struct SettingsView: View {
                 typingSection
                 feedbackSection
                 aiSection
+                NavigationLink("Toolbar, clipboard & snippets") { ToolbarSettingsView(settings: $settings) }
                 shortcutsSection
                 dictionarySection
                 aboutSection
