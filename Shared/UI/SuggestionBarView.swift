@@ -167,6 +167,7 @@ final class SuggestionBarView: UIView {
     func setToolbarOpen(_ open: Bool, animated: Bool = true) {
         guard open != isToolbarOpen, !(open && toggleButton.isHidden) else { return }
         isToolbarOpen = open
+        actionsButton.isUserInteractionEnabled = !open
         let shift: CGFloat = 16
         let showing = open ? toolbar : stack
         let hiding: UIView = open ? stack : toolbar
@@ -174,6 +175,7 @@ final class SuggestionBarView: UIView {
         if open { dividers.forEach { $0.isHidden = true } }
         let changes = { [self] in
             toggleButton.transform = open ? CGAffineTransform(rotationAngle: .pi) : .identity
+            actionsButton.alpha = open ? 0 : 1 // the toolbar has its own ✨ button
             showing.alpha = 1; showing.transform = .identity
             hiding.alpha = 0; hiding.transform = CGAffineTransform(translationX: open ? -shift : shift, y: 0)
         }
