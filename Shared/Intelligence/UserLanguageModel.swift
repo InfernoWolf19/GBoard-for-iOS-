@@ -54,6 +54,19 @@ final class UserLanguageModel {
 
     func knows(_ word: String, minCount: Int = 2) -> Bool { count(of: word) >= minCount }
 
+    /// Raw number of times the user typed `next` right after `previous` (0 if never).
+    func bigramCount(previous: String, next: String) -> Int {
+        storage.bigrams[previous.lowercased()]?[next.lowercased()] ?? 0
+    }
+
+    /// Words the USER has typed after `previous` (no seed data), most used first, optionally starting with `prefix`.
+    func learnedNextWords(after previous: String?, prefix: String = "", limit: Int = 5) -> [String] {
+        guard let p = previous?.lowercased(), let nexts = storage.bigrams[p] else { return [] }
+        let pre = prefix.lowercased()
+        return nexts.filter { pre.isEmpty || $0.key.hasPrefix(pre) }.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(limit).map { $0.key }
+    }
+
     func unigramScore(_ word: String) -> Double {
         log(1 + 3 * Double(count(of: word))) * 0.8 + SeedLanguageData.unigramPrior(word)
     }

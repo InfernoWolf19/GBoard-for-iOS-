@@ -34,7 +34,11 @@ targets:
   OpenBoardKeyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, Shared]
+    sources:
+      - Keyboard
+      - Shared
+      - path: Resources/openboard-en.oblm
+        buildPhase: resources
     info:
       path: Keyboard/Info.plist
       properties:
