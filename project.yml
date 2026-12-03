@@ -9,6 +9,9 @@ settings:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Tests and e2e run the Debug configuration; compile it optimised so performance tests measure what users get
+    # (unoptimised Swift is often 10-30x slower in tight loops like the typo scan). No debugger is used in CI.
+    SWIFT_OPTIMIZATION_LEVEL: "-O"
 targets:
   OpenBoard:
     type: application

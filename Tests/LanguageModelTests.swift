@@ -363,8 +363,8 @@ final class LanguageModelLatencyTests: XCTestCase {
         let t = Date().timeIntervalSince(start)
         print("LM-LATENCY \(n) engine.suggestions calls (mixed prefixes incl. typos): \(Int(t * 1000)) ms, avg \(t * 1000 / Double(n)) ms")
         XCTAssertGreaterThan(produced, n)
-        // Budget is 8 ms per keystroke on device with optimisation; allow 25 ms average in an unoptimised simulator build.
-        XCTAssertLessThan(t / Double(n), 0.025)
+        // Budget is 8 ms per keystroke on device; the CI simulator on a shared runner gets a little headroom.
+        XCTAssertLessThan(t / Double(n), 0.012)
     }
 
     func testCorrectionsAreFast() throws {
@@ -377,7 +377,7 @@ final class LanguageModelLatencyTests: XCTestCase {
         let t = Date().timeIntervalSince(start)
         print("LM-LATENCY \(n) aggressive corrections: \(Int(t * 1000)) ms, avg \(t * 1000 / Double(n)) ms")
         // Rare path (only for words the vocabulary lacks); aggressive mode scans neighbouring-key first letters too.
-        XCTAssertLessThan(t / Double(n), 0.25, "unoptimised debug build bound; release is much faster")
+        XCTAssertLessThan(t / Double(n), 0.05, "optimised build: a correction runs on the space-bar path and must stay well under a frame budget on a phone")
     }
 
     func testMemoryMappedModelIsNotCopiedIntoHeap() throws {
