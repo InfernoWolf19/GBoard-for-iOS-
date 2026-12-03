@@ -30,8 +30,8 @@ enum RowItem: Equatable {
 }
 
 enum KeyboardLayout {
-    private static func chars(_ s: String) -> [RowItem] {
-        s.map { .key(.character(String($0)), weight: 1) }
+    private static func chars(_ s: String, weight: CGFloat = 1) -> [RowItem] {
+        s.map { .key(.character(String($0)), weight: weight) }
     }
 
     /// Rows for a mode. Every row's weights sum to 10 so key widths line up.
@@ -49,14 +49,14 @@ enum KeyboardLayout {
             rows = [
                 chars("1234567890"),
                 chars("-/:;()$&@\""),
-                [.key(.switchMode(.symbols), weight: 1.5)] + chars(".,?!'") + [.spacer(weight: 1), .key(.delete, weight: 1.5)],
+                [.key(.switchMode(.symbols), weight: 1.5)] + chars(".,?!'", weight: 1.4) + [.key(.delete, weight: 1.5)],
             ]
             rows.append(bottomRow(modeKey: .switchMode(.letters), showsGlobe: showsGlobe))
         case .symbols:
             rows = [
                 chars("[]{}#%^*+="),
                 chars("_\\|~<>€£¥•"),
-                [.key(.switchMode(.numbers), weight: 1.5)] + chars(".,?!'") + [.spacer(weight: 1), .key(.delete, weight: 1.5)],
+                [.key(.switchMode(.numbers), weight: 1.5)] + chars(".,?!'", weight: 1.4) + [.key(.delete, weight: 1.5)],
             ]
             rows.append(bottomRow(modeKey: .switchMode(.letters), showsGlobe: showsGlobe))
         }
