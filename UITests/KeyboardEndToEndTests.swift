@@ -44,7 +44,12 @@ final class KeyboardEndToEndTests: KeyboardUITestCase {
         type("hello")
         let space = key("space")
         XCTAssertTrue(space.waitForExistence(timeout: 5))
-        space.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        // Two taps at a human double-space cadence (~250 ms). A zero-gap doubleTap() raced the extension's async
+        // documentContextBeforeInput on the loaded CI simulator (got "Hello  ", no period).
+        let c = space.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        c.tap()
+        Thread.sleep(forTimeInterval: 0.25)
+        c.tap()
         assertText("Hello. ")
         type("a")
         assertText("Hello. A")
