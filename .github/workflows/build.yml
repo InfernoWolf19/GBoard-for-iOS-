@@ -177,3 +177,41 @@ jobs:
             e2e-out/*.txt
             e2e-out/crashes/
           if-no-files-found: ignore
+
+  # Settings-app screenshots (every screen, light/dark/large text). No keyboard needs enabling.
+  # Script: scripts/app-screens.sh; tests: UITests/AppScreensUITests.swift. Artifact: app-screens.
+  app-screens:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Pick an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Run app screen tests
+        run: scripts/app-screens.sh "$SIM_UDID"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-screens
+          path: app-out/screenshots/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-screens-logs
+          path: |
+            app-out/test.log
+            app-out/*.xcresult
+          if-no-files-found: ignore

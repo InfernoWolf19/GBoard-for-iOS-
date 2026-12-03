@@ -1,210 +1,113 @@
 import SwiftUI
 
+/// Root of the settings app: Home list with a live keyboard preview, plus the first-run setup guide.
 struct SettingsView: View {
-    @State private var settings = SettingsStore.load()
-    @State private var probeResult = "Not run yet"
-    @State private var tryText = ""
-    @State private var newWord = ""
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var style: UIUserInterfaceStyle { colorScheme == .dark ? .dark : .light }
+    @StateObject private var model = SettingsModel()
+    @State private var path: [Route] = Route.launchPath(AppLaunch.route)
 
     var body: some View {
-        NavigationStack {
-            Form {
-                setupSection
-                previewSection
-                themeSection
-                layoutSection
-                typingSection
-                feedbackSection
-                aiSection
-                NavigationLink("Toolbar, clipboard & snippets") { ToolbarSettingsView(settings: $settings) }
-                shortcutsSection
-                dictionarySection
-                aboutSection
+        NavigationStack(path: $path) {
+            HomeView()
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .appearance: AppearanceView()
+                    case .customTheme: CustomThemeView()
+                    case .layout: LayoutView()
+                    case .typing: TypingView()
+                    case .ai: IntelligenceView()
+                    case .feedback: FeedbackView()
+                    case .toolbar: ToolbarSettingsView()
+                    case .toolbarButtons: ToolbarButtonsView()
+                    case .shortcuts: TextExpansionView(initialTab: .shortcuts)
+                    case .dictionary: TextExpansionView(initialTab: .dictionary)
+                    case .privacy: PrivacyView()
+                    case .about: AboutView()
+                    case .acknowledgements: AcknowledgementsView()
+                    }
+                }
+        }
+        .environmentObject(model)
+        .fullScreenCover(item: $model.setup) { request in
+            SetupGuideView(startStep: request.step)
+                .environmentObject(model)
+        }
+        .onAppear {
+            if let step = AppLaunch.setupStep {
+                model.setup = SetupRequest(step: step)
+            } else if AppLaunch.route == nil, !UserDefaults.standard.bool(forKey: SetupKeys.onboarded) {
+                model.setup = SetupRequest(step: 1)
             }
-            .navigationTitle("OpenBoard")
-            .onChange(of: settings) { _, new in SettingsStore.save(new) }
-            .onChange(of: settings.themeID) { _, id in
-                if id == "custom", settings.customTheme == nil {
-                    var t = Theme.light
-                    t.id = "custom"; t.name = "Custom"
-                    settings.customTheme = t
+        }
+    }
+}
+
+struct HomeView: View {
+    @EnvironmentObject private var model: SettingsModel
+    @AppStorage(SetupKeys.added) private var stepAdded = false
+    @AppStorage(SetupKeys.fullAccess) private var stepAccess = false
+    @AppStorage(SetupKeys.switched) private var stepSwitched = false
+
+    private var setupDone: Bool { stepAdded && stepAccess && stepSwitched }
+    private var doneCount: Int { [stepAdded, stepAccess, stepSwitched].filter { $0 }.count }
+
+    var body: some View {
+        let s = model.settings
+        List {
+            Section {
+                KeyboardPreviewCard(settings: s)
+                    .listRowInsets(EdgeInsets(top: DS.s2, leading: DS.s4, bottom: DS.s2, trailing: DS.s4))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            } footer: {
+                Text("This is the real keyboard. It updates the moment you change a setting.")
+            }
+
+            if !setupDone {
+                Section {
+                    Button { model.setup = SetupRequest(step: 1) } label: {
+                        HStack(spacing: DS.s3) {
+                            IconTile(symbol: "keyboard.badge.ellipsis", color: .accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Finish setting up").font(.headline).foregroundStyle(.primary)
+                                Text(doneCount == 0 ? "Three quick steps to start typing with OpenBoard"
+                                                     : "\(doneCount) of 3 steps done")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    .accessibilityIdentifier("home.setup")
+                    .listRowBackground(Color.accentColor.opacity(0.12))
                 }
             }
-        }
-    }
 
-    // MARK: - Sections
-
-    private var setupSection: some View {
-        Section("Enable the keyboard") {
-            Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard… → OpenBoard")
-            Text("2. Tap OpenBoard in that list and turn on Allow Full Access (needed for haptics, sound and syncing these settings; OpenBoard contains no network code)")
-            Text("3. In any text field, hold 🌐 and pick OpenBoard")
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            Section("Look & feel") {
+                row(.appearance, "paintpalette.fill", .pink, "Appearance", SettingsSummary.appearance(s))
+                row(.layout, "slider.horizontal.3", .orange, "Layout & keys", SettingsSummary.layout(s))
             }
-        }
-    }
-
-    private var previewSection: some View {
-        Section("Preview") {
-            KeyboardPreview(settings: settings, style: style)
-                .frame(height: KeyboardView.height(for: settings))
-                .listRowInsets(EdgeInsets())
-            TextField("Type here with the real keyboard…", text: $tryText, axis: .vertical)
-                .lineLimit(2...5)
-        }
-    }
-
-    private var themeSection: some View {
-        Section("Theme") {
-            Picker("Theme", selection: $settings.themeID) {
-                Text("Automatic (light/dark)").tag("auto")
-                ForEach(Theme.presets) { Text($0.name).tag($0.id) }
-                Text("Custom").tag("custom")
+            Section("Typing") {
+                row(.typing, "textformat.abc", .blue, "Typing & autocorrect", SettingsSummary.typing(s))
+                row(.ai, "sparkles", .indigo, "AI & intelligence", SettingsSummary.ai(s))
             }
-            if settings.themeID == "custom" {
-                ColorPicker("Background", selection: colorBinding(\.background))
-                ColorPicker("Keys", selection: colorBinding(\.key))
-                ColorPicker("Special keys", selection: colorBinding(\.specialKey))
-                ColorPicker("Key pressed", selection: colorBinding(\.keyPressed))
-                ColorPicker("Special key pressed", selection: colorBinding(\.specialKeyPressed))
-                ColorPicker("Text", selection: colorBinding(\.text))
-                ColorPicker("Accent", selection: colorBinding(\.accent))
+            Section("Feedback & tools") {
+                row(.feedback, "hand.tap.fill", .red, "Sound & haptics", SettingsSummary.feedback(s))
+                row(.toolbar, "doc.on.clipboard.fill", .teal, "Toolbar & clipboard", SettingsSummary.toolbar(s))
+                row(.shortcuts, "text.badge.plus", .green, "Text shortcuts & dictionary", SettingsSummary.text(s))
+            }
+            Section("Your data") {
+                row(.privacy, "hand.raised.fill", .blue, "Privacy & data", "Everything stays on this iPhone")
+                row(.about, "info.circle.fill", .gray, "About OpenBoard", nil)
             }
         }
+        .navigationTitle("OpenBoard")
     }
 
-    private var layoutSection: some View {
-        Section("Layout") {
-            VStack(alignment: .leading) {
-                Text("Key height")
-                Slider(value: $settings.keyHeightScale, in: 0.8...1.3, step: 0.05)
-            }
-            VStack(alignment: .leading) {
-                Text("Key corner radius")
-                Slider(value: $settings.keyCornerRadius, in: 0...16, step: 1)
-            }
-            VStack(alignment: .leading) {
-                Text("Font size")
-                Slider(value: $settings.fontScale, in: 0.8...1.4, step: 0.05)
-            }
-            Toggle("Number row", isOn: $settings.showNumberRow)
-            Picker("One-handed mode", selection: $settings.oneHanded) {
-                ForEach(OneHandedMode.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("Key preview popups", isOn: $settings.keyPopups)
+    private func row(_ route: Route, _ symbol: String, _ color: Color, _ title: String, _ summary: String?) -> some View {
+        NavigationLink(value: route) {
+            SettingsRowLabel(symbol: symbol, color: color, title: title, summary: summary)
         }
-    }
-
-    private var typingSection: some View {
-        Section("Typing") {
-            Toggle("Suggestion bar", isOn: $settings.showSuggestions)
-            Picker("Autocorrect", selection: $settings.autocorrect) {
-                ForEach(AutocorrectLevel.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("Auto-capitalization", isOn: $settings.autoCapitalize)
-            Toggle("Double-space inserts a period", isOn: $settings.doubleSpacePeriod)
-            Toggle("Long-press for accents & symbols", isOn: $settings.longPressAccents)
-            Toggle("Glide typing", isOn: $settings.glideTyping)
-            Toggle("Learn from my typing (on device)", isOn: $settings.learnFromTyping)
-        }
-    }
-
-    private var feedbackSection: some View {
-        Section {
-            Toggle("Haptic feedback", isOn: $settings.haptics)
-            Picker("Haptic strength", selection: $settings.hapticStrength) {
-                ForEach(HapticStrength.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("Key click sound", isOn: $settings.soundClicks)
-        } header: {
-            Text("Feedback")
-        } footer: {
-            Text("Haptics and sound only work when Full Access is enabled for the keyboard.")
-        }
-    }
-
-    private var aiSection: some View {
-        Section {
-            Picker("Intelligence", selection: $settings.aiMode) {
-                ForEach(AIMode.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("✨ Rewrite & fix actions", isOn: $settings.aiRewriteActions)
-            Button("Check Apple on-device model") {
-                probeResult = "Running…"
-                Task { probeResult = await AppleModelProbe.run(process: "app") }
-            }
-            Text(probeResult).font(.footnote).textSelection(.enabled)
-        } header: {
-            Text("AI")
-        } footer: {
-            Text("Uses Apple's on-device model when this device and keyboard allow it, and falls back to the built-in context-aware engine automatically. Text never leaves your device.")
-        }
-    }
-
-    private var shortcutsSection: some View {
-        Section {
-            ForEach($settings.shortcuts) { $item in
-                HStack {
-                    TextField("Shortcut", text: $item.trigger)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Divider()
-                    TextField("Expands to", text: $item.expansion)
-                }
-            }
-            .onDelete { settings.shortcuts.remove(atOffsets: $0) }
-            Button("Add shortcut") { settings.shortcuts.append(TextShortcut(trigger: "", expansion: "")) }
-        } header: {
-            Text("Text shortcuts")
-        } footer: {
-            Text("Example: omw → On my way!")
-        }
-    }
-
-    private var dictionarySection: some View {
-        Section("Personal dictionary (never autocorrected)") {
-            ForEach(settings.personalWords, id: \.self) { Text($0) }
-                .onDelete { settings.personalWords.remove(atOffsets: $0) }
-            HStack {
-                TextField("Add a word", text: $newWord)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Add") {
-                    let w = newWord.trimmingCharacters(in: .whitespaces)
-                    if !w.isEmpty, !settings.personalWords.contains(w) { settings.personalWords.append(w) }
-                    newWord = ""
-                }
-            }
-        }
-    }
-
-    private var aboutSection: some View {
-        Section {
-            Button("Forget what the keyboard learned") { settings.learningResetToken += 1 }
-            Button("Reset all settings", role: .destructive) {
-                let token = settings.learningResetToken
-                settings = KeyboardSettings()
-                settings.learningResetToken = token
-            }
-        } footer: {
-            Text("OpenBoard is an original keyboard and is not affiliated with Google.")
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func colorBinding(_ keyPath: WritableKeyPath<Theme, RGBA>) -> Binding<Color> {
-        Binding(
-            get: { Color(uiColor: (settings.customTheme ?? .light)[keyPath: keyPath].uiColor) },
-            set: { new in
-                var theme = settings.customTheme ?? Theme.light
-                theme.id = "custom"; theme.name = "Custom"
-                theme[keyPath: keyPath] = RGBA(UIColor(new))
-                settings.customTheme = theme
-            }
-        )
+        .accessibilityIdentifier("home.row.\(title)")
     }
 }
