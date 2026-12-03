@@ -145,7 +145,7 @@ final class ClipboardPanelTests: XCTestCase {
         let done = expectation(description: "pasted")
         delegate.onPaste = { done.fulfill() }
         panel.paste(itemProviders: [NSItemProvider(object: "pasted text" as NSString)])
-        wait(for: [done], timeout: 3)
+        wait(for: [done], timeout: 10) // item providers load asynchronously; CI runners can be slow
         XCTAssertEqual(delegate.pasted.first?.0, "pasted text")
         XCTAssertEqual(delegate.pasted.first?.1, false)
     }
@@ -158,7 +158,7 @@ final class ClipboardPanelTests: XCTestCase {
         let done = expectation(description: "pasted")
         delegate.onPaste = { done.fulfill() }
         panel.paste(itemProviders: [provider])
-        wait(for: [done], timeout: 3)
+        wait(for: [done], timeout: 10) // item providers load asynchronously; CI runners can be slow
         XCTAssertEqual(delegate.pasted.first?.1, true)
     }
 

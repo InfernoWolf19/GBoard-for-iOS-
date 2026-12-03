@@ -204,7 +204,7 @@ final class GlideWithBundledModelTests: XCTestCase {
     }
 
     private func coordinatorWithEmptySpellChecker() throws -> (TypingCoordinator, FakeProxy) {
-        let model = try XCTUnwrap(NgramModel.shared, "bundled model must be present in the test bundle")
+        let model = try XCTUnwrap(TestModel.shared, "bundled model must load from Resources/")
         let engine = LocalEngine(spell: FakeSpell(dictionary: [], guesses: [:]), user: UserLanguageModel(fileURL: nil), model: model)
         let proxy = FakeProxy()
         let c = TypingCoordinator(proxy: proxy, router: IntelligenceRouter(local: engine))
@@ -213,7 +213,7 @@ final class GlideWithBundledModelTests: XCTestCase {
     }
 
     func testVocabularyEnumerationByFirstAndLastLetter() throws {
-        let model = try XCTUnwrap(NgramModel.shared)
+        let model = try XCTUnwrap(TestModel.shared)
         let words = model.words(first: "w", last: "d")
         XCTAssertTrue(words.contains("world"))
         XCTAssertTrue(words.contains("would"))
