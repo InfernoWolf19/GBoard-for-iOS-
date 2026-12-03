@@ -53,7 +53,7 @@ final class ToolbarViewTests: XCTestCase {
             recorder.taps.removeAll()
             let b = try! XCTUnwrap(t.button(for: item), "\(item)")
             XCTAssertEqual(b.accessibilityIdentifier, "ob-tool-\(item.rawValue)")
-            b.sendActions(for: .touchUpInside)
+            b.obFire(.touchUpInside)
             XCTAssertEqual(recorder.taps, [item])
         }
     }
@@ -64,7 +64,7 @@ final class ToolbarViewTests: XCTestCase {
         let b = try! XCTUnwrap(t.button(for: .ai))
         XCTAssertTrue(b.showsMenuAsPrimaryAction)
         XCTAssertNotNil(b.menu)
-        b.sendActions(for: .touchUpInside)
+        b.obFire(.touchUpInside)
         XCTAssertTrue(recorder.taps.isEmpty)
     }
 
@@ -134,7 +134,7 @@ final class ToolbarViewTests: XCTestCase {
         XCTAssertTrue(bar.toolbar.isHidden)
         XCTAssertFalse(slot.superview!.isHidden)
 
-        toggle.sendActions(for: .touchUpInside)
+        toggle.obFire(.touchUpInside)
         XCTAssertTrue(bar.isToolbarOpen)
         XCTAssertFalse(bar.toolbar.isHidden)
 
@@ -151,8 +151,8 @@ final class ToolbarViewTests: XCTestCase {
         let slot = try XCTUnwrap(findView("ob-suggestion-0", in: bar))
         XCTAssertTrue(slot.superview!.isHidden, "suggestion slots must not receive touches while the toolbar is open")
         bar.layoutIfNeeded()
-        bar.toolbar.button(for: .clipboard)?.sendActions(for: .touchUpInside)
-        bar.toolbar.button(for: .cursor)?.sendActions(for: .touchUpInside)
+        bar.toolbar.button(for: .clipboard)?.obFire(.touchUpInside)
+        bar.toolbar.button(for: .cursor)?.obFire(.touchUpInside)
         XCTAssertEqual(recorder.taps, [.clipboard, .cursor])
     }
 
@@ -179,7 +179,7 @@ final class ToolbarViewTests: XCTestCase {
     func testSuggestionsStillWorkWithTheToggleBesideThem() throws {
         let bar = makeBar()
         let slot = try XCTUnwrap(findView("ob-suggestion-1", in: bar) as? UIButton)
-        slot.sendActions(for: .touchUpInside)
+        slot.obFire(.touchUpInside)
         XCTAssertEqual(recorder.suggestions, ["help"])
         let first = try XCTUnwrap(findView("ob-suggestion-0", in: bar))
         XCTAssertGreaterThanOrEqual(first.convert(first.bounds, to: bar).minX, SuggestionBarView.toggleWidth - 0.5)

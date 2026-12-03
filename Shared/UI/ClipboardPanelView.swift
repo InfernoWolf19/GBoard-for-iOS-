@@ -182,9 +182,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         noAccessBody.textColor = theme.text.uiColor.withAlphaComponent(0.65)
         statusLabel.backgroundColor = theme.text.uiColor.withAlphaComponent(0.88)
         statusLabel.textColor = theme.background.uiColor
-        // UIPasteControl.Configuration is a class: edit it in place.
-        pasteControl.configuration.baseBackgroundColor = theme.accent.uiColor
-        pasteControl.configuration.baseForegroundColor = theme.background.uiColor
+        // The system Paste button's look is fixed when it is created (its configuration is immutable afterwards).
         updateSaveButton()
         table.reloadData()
     }

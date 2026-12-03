@@ -67,7 +67,7 @@ final class ClipboardPanelTests: XCTestCase {
 
     func testPinButtonPinsAndMovesTheClipToTheTop() throws {
         let pin = try XCTUnwrap(descendant("ob-clip-pin-2", in: panel) as? UIButton) // "third"
-        pin.sendActions(for: .touchUpInside)
+        pin.obFire(.touchUpInside)
         XCTAssertEqual(store.displayItems().first?.text, "third")
         XCTAssertTrue(store.displayItems().first!.pinned)
         panel.layoutIfNeeded()
@@ -77,7 +77,7 @@ final class ClipboardPanelTests: XCTestCase {
 
     func testDeleteButtonRemovesTheClip() throws {
         let del = try XCTUnwrap(descendant("ob-clip-delete-0", in: panel) as? UIButton)
-        del.sendActions(for: .touchUpInside)
+        del.obFire(.touchUpInside)
         XCTAssertEqual(store.items.map(\.text), ["second", "third"])
         XCTAssertEqual(rowCount(), 2)
     }
@@ -87,7 +87,7 @@ final class ClipboardPanelTests: XCTestCase {
         panel.reload()
         let clear = try XCTUnwrap(descendant("ob-clip-clear", in: panel) as? UIButton)
         XCTAssertTrue(clear.isEnabled)
-        clear.sendActions(for: .touchUpInside)
+        clear.obFire(.touchUpInside)
         XCTAssertEqual(store.items.map(\.text), ["second"])
         XCTAssertFalse(clear.isEnabled, "nothing left to clear")
     }
@@ -96,10 +96,10 @@ final class ClipboardPanelTests: XCTestCase {
         store.togglePin(id: store.items.first { $0.text == "second" }!.id)
         let filter = try XCTUnwrap(descendant("ob-clip-filter", in: panel) as? UISegmentedControl)
         filter.selectedSegmentIndex = 1
-        filter.sendActions(for: .valueChanged)
+        filter.obFire(.valueChanged)
         XCTAssertEqual(rowCount(), 1)
         filter.selectedSegmentIndex = 0
-        filter.sendActions(for: .valueChanged)
+        filter.obFire(.valueChanged)
         XCTAssertEqual(rowCount(), 3)
     }
 
@@ -126,8 +126,8 @@ final class ClipboardPanelTests: XCTestCase {
     }
 
     func testSaveAndBackButtonsCallTheDelegate() throws {
-        try XCTUnwrap(descendant("ob-clip-save", in: panel) as? UIButton).sendActions(for: .touchUpInside)
-        try XCTUnwrap(descendant("ob-clip-back", in: panel) as? UIButton).sendActions(for: .touchUpInside)
+        try XCTUnwrap(descendant("ob-clip-save", in: panel) as? UIButton).obFire(.touchUpInside)
+        try XCTUnwrap(descendant("ob-clip-back", in: panel) as? UIButton).obFire(.touchUpInside)
         XCTAssertEqual(delegate.saveRequests, 1)
         XCTAssertEqual(delegate.backs, 1)
     }
@@ -194,23 +194,23 @@ final class CursorPadTests: XCTestCase {
         let expected: [CursorMove] = [.wordLeft, .up, .wordRight, .left, .right, .lineStart, .down, .lineEnd]
         for move in expected {
             let b = try! XCTUnwrap(pad.button(for: .move(move)))
-            b.sendActions(for: .touchDown)
-            b.sendActions(for: .touchUpInside)
+            b.obFire(.touchDown)
+            b.obFire(.touchUpInside)
         }
         XCTAssertEqual(recorder.moves, expected)
         let del = try! XCTUnwrap(pad.button(for: .delete))
-        del.sendActions(for: .touchDown)
-        del.sendActions(for: .touchUpInside)
+        del.obFire(.touchDown)
+        del.obFire(.touchUpInside)
         XCTAssertEqual(recorder.deletes, 1)
     }
 
     func testHoldingRepeatsAndReleasingStops() throws {
         let b = try XCTUnwrap(pad.button(for: .move(.left)))
-        b.sendActions(for: .touchDown)
+        b.obFire(.touchDown)
         XCTAssertTrue(pad.isRepeating)
         RunLoop.current.run(until: Date().addingTimeInterval(0.75))
         XCTAssertGreaterThan(recorder.moves.count, 2, "repeats while held")
-        b.sendActions(for: .touchUpOutside)
+        b.obFire(.touchUpOutside)
         XCTAssertFalse(pad.isRepeating)
         let n = recorder.moves.count
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
@@ -241,7 +241,7 @@ final class CursorPadTests: XCTestCase {
     }
 
     func testBackButton() throws {
-        try XCTUnwrap(descendant("ob-cursor-back", in: pad) as? UIButton).sendActions(for: .touchUpInside)
+        try XCTUnwrap(descendant("ob-cursor-back", in: pad) as? UIButton).obFire(.touchUpInside)
         XCTAssertEqual(recorder.backs, 1)
     }
 }
@@ -290,7 +290,7 @@ final class SnippetsPanelTests: XCTestCase {
     }
 
     func testBackButton() throws {
-        try XCTUnwrap(descendant("ob-snippets-back", in: panel) as? UIButton).sendActions(for: .touchUpInside)
+        try XCTUnwrap(descendant("ob-snippets-back", in: panel) as? UIButton).obFire(.touchUpInside)
         XCTAssertEqual(recorder.backs, 1)
     }
 }
