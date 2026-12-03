@@ -43,6 +43,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         keyboardView.forceFullWidth = false
         showEmoji(false)
         reloadSettings()
+        keyboardView.feedback.prepare()
+        showFullAccessHintIfNeeded()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -87,6 +89,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         keyboardView.topOverflowAllowance = settings.showSuggestions ? SuggestionBarView.height : 0
         suggestionBar.actionsVisible = settings.aiRewriteActions
         rebuildActionsMenu()
+    }
+
+    /// Haptics and key sounds silently do nothing without Full Access, so tell the user once.
+    private func showFullAccessHintIfNeeded() {
+        let key = "openboard.fullAccessHintShown"
+        guard !hasFullAccess, settings.haptics || settings.soundClicks,
+              !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        suggestionBar.showMessage("Turn on Full Access for haptics & sounds", duration: 4)
     }
 
     private func handleLearningReset() {

@@ -1,5 +1,4 @@
 import UIKit
-import AudioToolbox
 
 protocol KeyboardViewDelegate: AnyObject {
     func keyboardView(_ view: KeyboardView, didTrigger action: KeyAction)
@@ -28,7 +27,11 @@ final class KeyboardView: UIView {
     var returnProminent = false { didSet { if returnProminent != oldValue { refreshKeys() } } }
     var showsGlobeKey = true { didSet { if showsGlobeKey != oldValue { rebuild() } } }
     /// Haptics and sounds are only active when the user has granted Full Access (set by the controller).
-    var feedbackAllowed = false
+    let feedback = KeyFeedback()
+    var feedbackAllowed: Bool {
+        get { feedback.allowed }
+        set { feedback.allowed = newValue }
+    }
     /// Space above this view (the suggestion bar) that key balloons may extend into.
     var topOverflowAllowance: CGFloat = 0
     var forceFullWidth = false { didSet { if forceFullWidth != oldValue { updateWidthConstraints() } } }
@@ -141,6 +144,7 @@ final class KeyboardView: UIView {
         let layoutChanged = newSettings.showNumberRow != settings.showNumberRow
             || newSettings.keyHeightScale != settings.keyHeightScale
         settings = newSettings
+        feedback.settings = newSettings
         theme = newTheme
         backgroundColor = theme.background.uiColor
         heightConstraint.constant = Self.height(for: settings)
@@ -320,7 +324,7 @@ final class KeyboardView: UIView {
         track.allowsGlide = settings.glideTyping && mode == .letters && tracks.isEmpty && key.isLetter
         tracks[id] = track
         key.isPressed = true
-        performFeedback()
+        feedback.play(KeyFeedback.event(for: key.action))
         switch key.action {
         case .character(let c):
             showPreview(for: track, key: key, text: displayTitle(for: c))
@@ -358,6 +362,7 @@ final class KeyboardView: UIView {
         track.preview = nil
         track.key = current
         current.isPressed = true
+        feedback.play(.slide)
         if case .character(let c) = current.action {
             showPreview(for: track, key: current, text: displayTitle(for: c))
             scheduleLongPress(track, id: id)
@@ -416,20 +421,6 @@ final class KeyboardView: UIView {
 
     // MARK: - Press effects
 
-    private func performFeedback() {
-        guard feedbackAllowed else { return }
-        if settings.haptics {
-            let style: UIImpactFeedbackGenerator.FeedbackStyle
-            switch settings.hapticStrength {
-            case .light: style = .light
-            case .medium: style = .medium
-            case .heavy: style = .heavy
-            }
-            UIImpactFeedbackGenerator(style: style).impactOccurred()
-        }
-        if settings.soundClicks { AudioServicesPlaySystemSound(1104) }
-    }
-
     private func startRepeat(_ track: Track) {
         track.repeatTimer?.invalidate()
         track.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self, weak track] _ in
@@ -478,7 +469,7 @@ final class KeyboardView: UIView {
         picker.frame.origin = CGPoint(x: x, y: y)
         addSubview(picker)
         track.picker = picker
-        performFeedback()
+        feedback.play(.longPress)
     }
 
     // MARK: - Glide
