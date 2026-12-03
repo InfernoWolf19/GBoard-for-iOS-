@@ -16,6 +16,7 @@ enum KeyAction: Equatable {
     case returnKey
     case switchMode(KeyboardMode)
     case globe
+    case emoji
 }
 
 enum RowItem: Equatable {
@@ -66,10 +67,15 @@ enum KeyboardLayout {
 
     private static func bottomRow(modeKey: KeyAction, showsGlobe: Bool) -> [RowItem] {
         var row: [RowItem] = [.key(modeKey, weight: 1.25)]
-        if showsGlobe { row.append(.key(.globe, weight: 1.25)) }
-        let spaceWeight: CGFloat = showsGlobe ? 5 : 6.25
-        row.append(.key(.space, weight: spaceWeight))
-        row.append(.key(.returnKey, weight: 2.5))
+        if showsGlobe {
+            row.append(.key(.globe, weight: 1.0))
+            row.append(.key(.emoji, weight: 1.0))
+            row.append(.key(.space, weight: 4.75))
+        } else {
+            row.append(.key(.emoji, weight: 1.25))
+            row.append(.key(.space, weight: 5.5))
+        }
+        row.append(.key(.returnKey, weight: 2.0))
         return row
     }
 }

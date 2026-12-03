@@ -1,8 +1,10 @@
 import UIKit
 
-final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate, SuggestionBarDelegate {
+final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate, SuggestionBarDelegate, EmojiPanelDelegate {
     private let keyboardView = KeyboardView()
     private let suggestionBar = SuggestionBarView()
+    private let emojiPanel = EmojiPanelView()
+    private var lastGlide: (word: String, alternates: [String])?
     private var settings = KeyboardSettings()
 
     private lazy var userModel = UserLanguageModel(fileURL: UserLanguageModel.defaultFileURL())
@@ -21,8 +23,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         keyboardView.delegate = self
         suggestionBar.delegate = self
         suggestionBar.onMessageExpired = { [weak self] in self?.refreshState() }
+        emojiPanel.delegate = self
+        emojiPanel.isHidden = true
 
-        let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView])
+        let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView, emojiPanel])
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -32,6 +36,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             suggestionBar.heightAnchor.constraint(equalToConstant: 40),
+            emojiPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
         ])
         reloadSettings()
         refreshState()
@@ -41,6 +46,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         keyboardView.forceFullWidth = false
+        showEmoji(false)
         reloadSettings()
     }
 
@@ -79,6 +85,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         let theme = Theme.resolve(settings: settings, style: traitCollection.userInterfaceStyle)
         view.backgroundColor = theme.background.uiColor
         keyboardView.apply(settings: settings, theme: theme)
+        emojiPanel.apply(theme: theme)
         keyboardView.feedbackAllowed = hasFullAccess
         suggestionBar.apply(theme: theme)
         suggestionBar.isHidden = !settings.showSuggestions
@@ -105,6 +112,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     }
 
     func keyboardView(_ view: KeyboardView, didTrigger action: KeyAction) {
+        lastGlide = nil
         switch action {
         case .character(let c):
             handleCharacter(c)
@@ -119,6 +127,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             textDocumentProxy.insertText("\n")
         case .switchMode(let mode):
             keyboardView.setMode(mode)
+        case .emoji:
+            showEmoji(true)
         case .globe:
             break
         }
@@ -129,6 +139,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     func suggestionBar(_ bar: SuggestionBarView, didSelect suggestion: String) {
         let before = textDocumentProxy.documentContextBeforeInput
+        if let glide = lastGlide, (before ?? "").hasSuffix(glide.word + " ") {
+            for _ in 0..<(glide.word.count + 1) { textDocumentProxy.deleteBackward() }
+            textDocumentProxy.insertText(suggestion + " ")
+            lastGlide = (suggestion, glide.alternates)
+            learn(suggestion, previous: TypingLogic.context(before: before.map { String($0.dropLast(glide.word.count + 1)) }).words.last)
+            refreshState()
+            return
+        }
         let word = TypingLogic.currentWord(before: before)
         let ctx = TypingLogic.context(before: before)
         for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
@@ -194,6 +212,56 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         lastCorrection = nil
         textDocumentProxy.deleteBackward()
     }
+
+    // MARK: - Glide typing
+
+    func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint]) {
+        lastGlide = nil
+        guard settings.glideTyping, keyboardView.mode == .letters else { return }
+        // A glide starts a new word: finish the one in progress and separate with a space.
+        if let last = textDocumentProxy.documentContextBeforeInput?.last, !last.isWhitespace, !"([{\"“‘".contains(last) {
+            finishWord(trailing: " ")
+            textDocumentProxy.insertText(" ")
+        }
+        let ctx = TypingLogic.context(before: textDocumentProxy.documentContextBeforeInput)
+        let previous = ctx.words.last
+        let user = userModel
+        let lexicon = SpellGlideLexicon(spell: router.local.spell, user: user)
+        let results = GlideDecoder.decode(
+            path: path, centers: keyboardView.letterKeyCenters, keyWidth: keyboardView.keyWidthEstimate, lexicon: lexicon,
+            prior: { w in user.unigramScore(w) + 1.5 * (previous.map { user.bigramScore(previous: $0, next: w) } ?? 0) })
+        let state = keyboardView.shiftState
+        func cased(_ w: String) -> String {
+            state == .capsLock ? w.uppercased() : (state == .on ? w.prefix(1).uppercased() + w.dropFirst() : w)
+        }
+        guard let best = results.first else {
+            suggestionBar.showMessage("Couldn't read that swipe")
+            return
+        }
+        textDocumentProxy.insertText(cased(best.word) + " ")
+        if state == .on { keyboardView.shiftState = .off }
+        learn(best.word, previous: previous)
+        lastGlide = (cased(best.word), results.map { cased($0.word) })
+        refreshState()
+    }
+
+    // MARK: - Emoji
+
+    private func showEmoji(_ show: Bool) {
+        keyboardView.isHidden = show
+        emojiPanel.isHidden = !show
+        if show { emojiPanel.prepareForDisplay(recents: EmojiRecents.load()) }
+    }
+
+    func emojiPanel(_ panel: EmojiPanelView, didSelect emoji: String) {
+        textDocumentProxy.insertText(emoji)
+        EmojiRecents.save(EmojiRecents.adding(emoji, to: EmojiRecents.load()))
+        lastCorrection = nil
+    }
+
+    func emojiPanelDidTapDelete(_ panel: EmojiPanelView) { textDocumentProxy.deleteBackward() }
+
+    func emojiPanelDidTapBack(_ panel: EmojiPanelView) { showEmoji(false); refreshState() }
 
     // MARK: - Word completion: shortcuts, autocorrect, learning
 
@@ -270,6 +338,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     private func updateSuggestions(before: String?) {
         guard settings.showSuggestions else { return }
+        if let glide = lastGlide {
+            suggestionTask?.cancel()
+            suggestionBar.update(glide.alternates)
+            return
+        }
         let word = TypingLogic.currentWord(before: before)
         let ctx = TypingLogic.context(before: before)
         let localList = router.local.suggestions(prefix: word, context: ctx, personalWords: settings.personalWords)

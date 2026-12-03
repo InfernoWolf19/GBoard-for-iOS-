@@ -5,10 +5,12 @@ protocol KeyboardViewDelegate: AnyObject {
     func keyboardView(_ view: KeyboardView, didTrigger action: KeyAction)
     func keyboardView(_ view: KeyboardView, requestsNextKeyboardFrom button: UIView, event: UIEvent)
     func keyboardViewRequestsFullWidth(_ view: KeyboardView)
+    func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint])
 }
 
 extension KeyboardViewDelegate {
     func keyboardViewRequestsFullWidth(_ view: KeyboardView) {}
+    func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint]) {}
 }
 
 final class KeyboardView: UIView {
@@ -28,7 +30,9 @@ final class KeyboardView: UIView {
 
     /// Frames of letter keys in this view's coordinate space (for glide typing).
     private(set) var letterKeyCenters: [String: CGPoint] = [:]
-    var keyWidthEstimate: CGFloat { (bounds.width * oneHandedFactor) / 10.5 }
+    /// Average letter-key width, measured from the laid-out keys (used to scale glide matching).
+    private(set) var measuredKeyWidth: CGFloat = 0
+    var keyWidthEstimate: CGFloat { measuredKeyWidth > 0 ? measuredKeyWidth : (bounds.width * oneHandedFactor) / 10.8 }
 
     private let rowsStack = UIStackView()
     private var keyButtons: [KeyButton] = []
@@ -40,6 +44,8 @@ final class KeyboardView: UIView {
     private let sideButton = UIButton(type: .system)
     private let previewBubble = UILabel()
     private var accentPicker: AccentPickerView?
+    private let glide = GlideGestureRecognizer()
+    private let trailLayer = CAShapeLayer()
     private var sideLeading: NSLayoutConstraint!
     private var sideTrailing: NSLayoutConstraint!
     private let rowSpacing: CGFloat = 10
@@ -86,6 +92,16 @@ final class KeyboardView: UIView {
         previewBubble.clipsToBounds = true
         previewBubble.isHidden = true
         addSubview(previewBubble)
+
+        trailLayer.fillColor = nil
+        trailLayer.lineWidth = 5
+        trailLayer.lineCap = .round
+        trailLayer.lineJoin = .round
+        trailLayer.zPosition = 20
+        layer.addSublayer(trailLayer)
+        glide.startAllowed = { [weak self] p in self?.glideMayStart(at: p) ?? false }
+        glide.addTarget(self, action: #selector(glideChanged(_:)))
+        addGestureRecognizer(glide)
 
         apply(settings: KeyboardSettings(), theme: .light)
     }
@@ -215,6 +231,7 @@ final class KeyboardView: UIView {
         previewBubble.backgroundColor = theme.key.uiColor
         previewBubble.textColor = theme.text.uiColor
         sideButton.setTitleColor(theme.accent.uiColor, for: .normal)
+        trailLayer.strokeColor = theme.accent.uiColor.withAlphaComponent(0.7).cgColor
     }
 
     private func displayTitle(for c: String) -> String {
@@ -231,6 +248,7 @@ final class KeyboardView: UIView {
             case .space: title = "space"
             case .returnKey: title = returnTitle
             case .globe: title = "🌐"
+            case .emoji: title = "🙂"
             case .switchMode(let target):
                 switch target {
                 case .letters: title = "ABC"
@@ -254,12 +272,15 @@ final class KeyboardView: UIView {
 
     private func updateLetterKeyCenters() {
         var centers: [String: CGPoint] = [:]
+        var widths: [CGFloat] = []
         for button in keyButtons {
             guard case .character(let c) = button.action,
                   c.count == 1, c.first!.isLetter, button.bounds.width > 0 else { continue }
             centers[c.lowercased()] = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: self)
+            widths.append(button.bounds.width)
         }
         letterKeyCenters = centers
+        if !widths.isEmpty { measuredKeyWidth = widths.reduce(0, +) / CGFloat(widths.count) }
     }
 
     // MARK: - Feedback
@@ -321,6 +342,35 @@ final class KeyboardView: UIView {
     @objc private func deleteUp(_ sender: KeyButton) {
         repeatTimer?.invalidate()
         repeatTimer = nil
+    }
+
+    // MARK: - Glide typing
+
+    private func glideMayStart(at point: CGPoint) -> Bool {
+        guard settings.glideTyping, mode == .letters, accentPicker == nil else { return false }
+        return keyButtons.contains { button in
+            guard case .character(let c) = button.action, c.count == 1, c.first!.isLetter else { return false }
+            return button.convert(button.bounds, to: self).contains(point)
+        }
+    }
+
+    @objc private func glideChanged(_ g: GlideGestureRecognizer) {
+        switch g.state {
+        case .began, .changed:
+            previewBubble.isHidden = true
+            let path = UIBezierPath()
+            if let first = g.path.first {
+                path.move(to: first)
+                for p in g.path.dropFirst() { path.addLine(to: p) }
+            }
+            trailLayer.path = path.cgPath
+        case .ended:
+            let points = g.path
+            trailLayer.path = nil
+            delegate?.keyboardView(self, didFinishGlide: points)
+        default:
+            trailLayer.path = nil
+        }
     }
 
     // MARK: - Popups
