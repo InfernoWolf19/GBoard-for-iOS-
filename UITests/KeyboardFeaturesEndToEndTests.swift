@@ -5,6 +5,10 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
 
     // MARK: - Glide typing (one continuous finger path through key centres)
 
+    /// Slow on purpose: the CI simulator renders few frames per second and KeyboardView only sees one touchesMoved per
+    /// frame, so a fast swipe loses its corners (observed: 'hello' became 'Ho'). A real device samples at 60-120 Hz.
+    private static let glideSeconds: TimeInterval = 2.5
+
     private func centre(_ ch: Character) -> CGPoint {
         let f = key(String(ch)).frame
         return CGPoint(x: f.midX, y: f.midY)
@@ -30,7 +34,7 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
         XCTAssertTrue(key("h").waitForExistence(timeout: 5))
         let p = path(for: word)
         note("glide-path-\(word)", "\(p.count) points, first \(p.first!), last \(p.last!)")
-        guard swipe(through: p, duration: 1.0) else { return }
+        guard swipe(through: p, duration: Self.glideSeconds) else { return }
         // Give the decoder + suggestion refresh a moment, then report exactly what came out.
         _ = waitUntil(4) { !self.text.isEmpty }
         Thread.sleep(forTimeInterval: 0.6)
@@ -49,9 +53,9 @@ final class KeyboardFeaturesEndToEndTests: KeyboardUITestCase {
     /// A second glide continues the sentence (lower case, separated by the space the first glide left).
     func testTwoGlidesMakeASentence() {
         XCTAssertTrue(key("h").waitForExistence(timeout: 5))
-        swipe(through: path(for: "hello"))
+        swipe(through: path(for: "hello"), duration: Self.glideSeconds)
         assertText("Hello ", timeout: 6)
-        swipe(through: path(for: "world"))
+        swipe(through: path(for: "world"), duration: Self.glideSeconds)
         assertText("Hello world ", timeout: 6)
     }
 
