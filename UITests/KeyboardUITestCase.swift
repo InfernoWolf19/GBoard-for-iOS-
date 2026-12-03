@@ -64,17 +64,19 @@ class KeyboardUITestCase: XCTestCase {
     /// Focuses the text view and makes sure OpenBoard (not the stock keyboard) is the active keyboard.
     func focusAndShowOpenBoard(file: StaticString = #filePath, line: UInt = #line) {
         textView.tap()
-        for attempt in 0..<6 {
-            if key("space").waitForExistence(timeout: attempt == 0 ? 12 : 4) { shot("00-openboard-visible"); return }
-            // A stock keyboard is showing: cycle with its globe key.
+        if key("space").waitForExistence(timeout: 12) { shot("00-openboard-visible"); return }
+        shot("00-stock-keyboard-first")
+        // The stock keyboard is showing: its globe key cycles to the next enabled keyboard. The extension's first
+        // launch can be slow, so wait long after each tap and do not tap again until it had its chance.
+        for attempt in 0..<3 {
             // On iPhones with a home indicator the stock globe is a Button OUTSIDE the Keyboard element, so search the whole app.
             let globe = app.descendants(matching: .any).matching(
                 NSPredicate(format: "label CONTAINS[c] 'next keyboard' OR identifier CONTAINS[c] 'globe'")).firstMatch
-            if globe.exists {
-                globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            } else {
-                shot("00-no-globe-attempt-\(attempt)")
-            }
+            guard globe.waitForExistence(timeout: 5) else { shot("00-no-globe-attempt-\(attempt)"); continue }
+            globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if key("space").waitForExistence(timeout: 25) { shot("00-openboard-visible"); return }
+            shot("00-after-globe-tap-\(attempt)")
+            attachHierarchy("after-globe-tap-\(attempt)-hierarchy")
         }
         shot("00-openboard-NOT-found")
         attachHierarchy("openboard-not-found-hierarchy")
