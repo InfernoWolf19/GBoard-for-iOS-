@@ -63,6 +63,15 @@ struct KeyboardSettings: Codable, Equatable {
     var personalWords: [String] = []
     /// Bumped by the app to ask the keyboard to wipe its learned data (the app can't reach the keyboard's container).
     var learningResetToken = 0
+    // Toolbar, clipboard, cursor
+    var toolbarItems: [ToolbarEntry] = ToolbarLayout.defaultEntries
+    var pinnedPhrases: [String] = []
+    var clipboardExpiry = ClipExpiry.day
+    var clipboardMaxItems = 30
+    /// Bumped by the app to ask the keyboard to wipe its clipboard history (private container).
+    var clipboardClearToken = 0
+    /// Long-press the space bar, then drag to move the cursor.
+    var spaceTrackpad = true
 
     init() {}
 
@@ -70,7 +79,8 @@ struct KeyboardSettings: Codable, Equatable {
         case themeID, customTheme, keyCornerRadius, keyHeightScale, fontScale, showNumberRow, oneHanded,
              keyPopups, autoCapitalize, doubleSpacePeriod, longPressAccents, glideTyping, showSuggestions,
              autocorrect, learnFromTyping, haptics, hapticStrength, soundClicks, aiMode, aiRewriteActions,
-             shortcuts, personalWords, learningResetToken
+             shortcuts, personalWords, learningResetToken, toolbarItems, pinnedPhrases, clipboardExpiry,
+             clipboardMaxItems, clipboardClearToken, spaceTrackpad
     }
 
     /// Tolerant decoding: missing keys (from older saved versions) fall back to defaults.
@@ -100,6 +110,12 @@ struct KeyboardSettings: Codable, Equatable {
         shortcuts = c.value(.shortcuts, d.shortcuts)
         personalWords = c.value(.personalWords, d.personalWords)
         learningResetToken = c.value(.learningResetToken, d.learningResetToken)
+        toolbarItems = ToolbarLayout.normalized(c.value(.toolbarItems, d.toolbarItems))
+        pinnedPhrases = c.value(.pinnedPhrases, d.pinnedPhrases)
+        clipboardExpiry = c.value(.clipboardExpiry, d.clipboardExpiry)
+        clipboardMaxItems = min(200, max(1, c.value(.clipboardMaxItems, d.clipboardMaxItems)))
+        clipboardClearToken = c.value(.clipboardClearToken, d.clipboardClearToken)
+        spaceTrackpad = c.value(.spaceTrackpad, d.spaceTrackpad)
     }
 
     /// Expands a typed shortcut trigger (case-insensitive), or nil.

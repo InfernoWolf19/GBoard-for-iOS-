@@ -2,11 +2,18 @@ import UIKit
 
 protocol SuggestionBarDelegate: AnyObject {
     func suggestionBar(_ bar: SuggestionBarView, didSelect suggestion: String)
+    func suggestionBar(_ bar: SuggestionBarView, didTap toolbarItem: ToolbarItemID)
+}
+
+extension SuggestionBarDelegate {
+    func suggestionBar(_ bar: SuggestionBarView, didTap toolbarItem: ToolbarItemID) {}
 }
 
 /// QuickType-style bar: three suggestion slots with dividers (the first is the lead suggestion) and a ✨ menu button.
+/// A leading chevron swaps the suggestions for the toolbar (clipboard, snippets, cursor...), and back.
 final class SuggestionBarView: UIView {
     static let height: CGFloat = 44
+    static let toggleWidth: CGFloat = 36
 
     weak var delegate: SuggestionBarDelegate?
     /// Called after a transient message has been shown for a while, so the owner can restore suggestions.
@@ -24,8 +31,27 @@ final class SuggestionBarView: UIView {
     private var dividers: [UIView] = []
     private let actionsButton = UIButton(type: .system)
     private var trailingConstraint: NSLayoutConstraint!
+    private var stackLeading: NSLayoutConstraint!
+    private let toggleButton = UIButton(type: .system)
+    let toolbar = ToolbarView()
+    private(set) var isToolbarOpen = false
     private var messageToken = 0
     private var theme = Theme.light
+
+    /// Shows the chevron that opens the toolbar (hidden when the user turned every toolbar button off).
+    var toolbarAvailable: Bool {
+        get { !toggleButton.isHidden }
+        set {
+            toggleButton.isHidden = !newValue
+            stackLeading.constant = newValue ? Self.toggleWidth : 0
+            if !newValue { setToolbarOpen(false, animated: false) }
+        }
+    }
+
+    /// Hides the three suggestion slots (suggestions turned off) while keeping the bar for the toolbar.
+    var slotsHidden = false {
+        didSet { stack.isHidden = slotsHidden || isToolbarOpen; dividers.forEach { $0.isHidden = stack.isHidden } }
+    }
 
     var actionsVisible: Bool {
         get { !actionsButton.isHidden }
@@ -45,9 +71,10 @@ final class SuggestionBarView: UIView {
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             trailingConstraint,
         ])
+        stackLeading = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.toggleWidth)
+        stackLeading.isActive = true
         for _ in 0..<3 {
             let b = Slot(type: .custom)
             b.titleLabel?.lineBreakMode = .byTruncatingTail
@@ -92,6 +119,30 @@ final class SuggestionBarView: UIView {
             actionsButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             actionsButton.widthAnchor.constraint(equalToConstant: Self.height),
         ])
+        toggleButton.setImage(UIImage(systemName: "chevron.right",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
+        toggleButton.accessibilityLabel = "Toolbar"
+        toggleButton.accessibilityIdentifier = "ob-toolbar-toggle"
+        toggleButton.addTarget(self, action: #selector(toggleTapped), for: .touchUpInside)
+        toggleButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(toggleButton)
+        NSLayoutConstraint.activate([
+            toggleButton.topAnchor.constraint(equalTo: topAnchor),
+            toggleButton.bottomAnchor.constraint(equalTo: bottomAnchor),
+            toggleButton.leadingAnchor.constraint(equalTo: leadingAnchor),
+            toggleButton.widthAnchor.constraint(equalToConstant: Self.toggleWidth),
+        ])
+        toolbar.alpha = 0
+        toolbar.isHidden = true
+        toolbar.delegate = self
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(toolbar)
+        NSLayoutConstraint.activate([
+            toolbar.topAnchor.constraint(equalTo: topAnchor),
+            toolbar.bottomAnchor.constraint(equalTo: bottomAnchor),
+            toolbar.leadingAnchor.constraint(equalTo: toggleButton.trailingAnchor),
+            toolbar.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
         apply(theme: .light)
     }
 
@@ -108,7 +159,41 @@ final class SuggestionBarView: UIView {
         }
         dividers.forEach { $0.backgroundColor = theme.text.uiColor.withAlphaComponent(0.18) }
         actionsButton.tintColor = theme.accent.uiColor
+        toggleButton.tintColor = theme.text.uiColor.withAlphaComponent(0.6)
+        toolbar.apply(theme: theme)
     }
+
+    /// Swaps the suggestions for the toolbar (or back) with a short slide + cross-fade.
+    func setToolbarOpen(_ open: Bool, animated: Bool = true) {
+        guard open != isToolbarOpen, !(open && toggleButton.isHidden) else { return }
+        isToolbarOpen = open
+        let shift: CGFloat = 16
+        let showing = open ? toolbar : stack
+        let hiding: UIView = open ? stack : toolbar
+        showing.isHidden = false
+        if open { dividers.forEach { $0.isHidden = true } }
+        let changes = { [self] in
+            toggleButton.transform = open ? CGAffineTransform(rotationAngle: .pi) : .identity
+            showing.alpha = 1; showing.transform = .identity
+            hiding.alpha = 0; hiding.transform = CGAffineTransform(translationX: open ? -shift : shift, y: 0)
+        }
+        let finish = { [self] in
+            hiding.isHidden = true
+            hiding.transform = .identity
+            if !open { dividers.forEach { $0.isHidden = slotsHidden } ; stack.isHidden = slotsHidden }
+        }
+        if animated {
+            showing.alpha = 0
+            showing.transform = CGAffineTransform(translationX: open ? shift : -shift, y: 0)
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState],
+                           animations: changes) { _ in if self.isToolbarOpen == open { finish() } }
+        } else {
+            changes(); finish()
+        }
+        toggleButton.accessibilityLabel = open ? "Close toolbar" : "Toolbar"
+    }
+
+    @objc private func toggleTapped() { setToolbarOpen(!isToolbarOpen) }
 
     func update(_ suggestions: [String]) {
         messageToken += 1
@@ -122,9 +207,11 @@ final class SuggestionBarView: UIView {
 
     /// Sets the ✨ menu. Each item is (title, handler).
     func setMenu(_ items: [(title: String, handler: () -> Void)]) {
-        actionsButton.menu = UIMenu(children: items.map { item in
+        let menu = UIMenu(children: items.map { item in
             UIAction(title: item.title) { _ in item.handler() }
         })
+        actionsButton.menu = menu
+        toolbar.setAIMenu(menu)
     }
 
     /// Shows a short status message in the bar; `duration` nil keeps it until the next update.
@@ -146,5 +233,11 @@ final class SuggestionBarView: UIView {
     @objc private func tapped(_ sender: UIButton) {
         guard let title = sender.title(for: .normal), !title.isEmpty else { return }
         delegate?.suggestionBar(self, didSelect: title)
+    }
+}
+
+extension SuggestionBarView: ToolbarViewDelegate {
+    func toolbarView(_ toolbar: ToolbarView, didTap item: ToolbarItemID) {
+        delegate?.suggestionBar(self, didTap: item)
     }
 }

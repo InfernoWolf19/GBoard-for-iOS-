@@ -5,9 +5,15 @@ protocol KeyboardViewDelegate: AnyObject {
     func keyboardView(_ view: KeyboardView, requestsNextKeyboardFrom button: UIView, event: UIEvent)
     func keyboardViewRequestsFullWidth(_ view: KeyboardView)
     func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint])
+    /// Space-bar trackpad: move the cursor by `offset` characters (negative = left).
+    func keyboardView(_ view: KeyboardView, didMoveCursorBy offset: Int)
+    /// The space-bar trackpad turned on/off (the controller may hide the suggestion bar's content, etc).
+    func keyboardView(_ view: KeyboardView, trackpadActiveDidChange active: Bool)
 }
 
 extension KeyboardViewDelegate {
+    func keyboardView(_ view: KeyboardView, didMoveCursorBy offset: Int) {}
+    func keyboardView(_ view: KeyboardView, trackpadActiveDidChange active: Bool) {}
     func keyboardViewRequestsFullWidth(_ view: KeyboardView) {}
     func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint]) {}
 }
@@ -75,9 +81,24 @@ final class KeyboardView: UIView {
         var preview: KeyPreviewView?
         var longPressTimer: Timer?
         var repeatTimer: Timer?
+        /// Space-bar trackpad state: set once the space bar has been held long enough.
+        var trackpadOriginX: CGFloat?
+        var trackpadApplied = 0
+        var trackpadMoved = false
         init(path: [CGPoint]) { self.path = path }
     }
     private var tracks: [AnyHashable: Track] = [:]
+
+    /// Hold time on the space bar before dragging moves the cursor.
+    static let trackpadHoldDelay: TimeInterval = 0.35
+    /// True while a finger is driving the space-bar trackpad.
+    private(set) var isTrackpadActive = false {
+        didSet {
+            guard isTrackpadActive != oldValue else { return }
+            for key in keyViews where key.action != .space { key.alpha = isTrackpadActive ? 0.35 : 1 }
+            delegate?.keyboardView(self, trackpadActiveDidChange: isTrackpadActive)
+        }
+    }
 
     private var oneHandedFactor: CGFloat { (settings.oneHanded != .off && !forceFullWidth) ? 0.84 : 1 }
 
@@ -335,6 +356,8 @@ final class KeyboardView: UIView {
             startRepeat(track)
         case .globe:
             if let event { delegate?.keyboardView(self, requestsNextKeyboardFrom: key, event: event) }
+        case .space:
+            scheduleTrackpad(track, id: id)
         default:
             break
         }
@@ -344,6 +367,16 @@ final class KeyboardView: UIView {
         guard let track = tracks[id] else { return }
         track.path.append(point)
         if track.isGlide { updateTrail(track.path); return }
+        if let originX = track.trackpadOriginX {
+            let step = CursorMath.incrementalOffset(travel: point.x - originX, applied: track.trackpadApplied)
+            if step != 0 {
+                track.trackpadApplied += step
+                track.trackpadMoved = true
+                feedback.play(.slide)
+                delegate?.keyboardView(self, didMoveCursorBy: step)
+            }
+            return
+        }
         if let picker = track.picker { picker.highlight(atX: point.x - picker.frame.minX); return }
         if track.allowsGlide, Self.pathLength(track.path) > max(28, keyWidthEstimate * 1.2) {
             beginGlide(track)
@@ -373,6 +406,11 @@ final class KeyboardView: UIView {
         guard let track = tracks.removeValue(forKey: id) else { return }
         track.path.append(point)
         defer { finish(track) }
+        if track.trackpadOriginX != nil {
+            // Held and dragged: the cursor moved, no space. Held and released in place: a plain space.
+            if !track.trackpadMoved { delegate?.keyboardView(self, didTrigger: .space) }
+            return
+        }
         if track.isGlide {
             delegate?.keyboardView(self, didFinishGlide: track.path)
             return
@@ -412,6 +450,7 @@ final class KeyboardView: UIView {
         track.picker?.removeFromSuperview()
         track.picker = nil
         if track.isGlide { trailLayer.path = nil }
+        if track.trackpadOriginX != nil { track.trackpadOriginX = nil; isTrackpadActive = tracks.values.contains { $0.trackpadOriginX != nil } }
     }
 
     private func invalidateTimers(_ track: Track) {
@@ -469,6 +508,29 @@ final class KeyboardView: UIView {
         picker.frame.origin = CGPoint(x: x, y: y)
         addSubview(picker)
         track.picker = picker
+        feedback.play(.longPress)
+    }
+
+    // MARK: - Space-bar trackpad
+
+    private func scheduleTrackpad(_ track: Track, id: AnyHashable) {
+        track.longPressTimer?.invalidate()
+        track.longPressTimer = nil
+        guard settings.spaceTrackpad else { return }
+        track.longPressTimer = Timer.scheduledTimer(withTimeInterval: Self.trackpadHoldDelay, repeats: false) { [weak self] _ in
+            self?.fireTrackpadHold(id: id)
+        }
+    }
+
+    /// Turns the held space bar into a trackpad. Called by the timer; tests call it directly.
+    func fireTrackpadHold(id: AnyHashable) {
+        guard settings.spaceTrackpad, let track = tracks[id], !track.isGlide, track.trackpadOriginX == nil,
+              let key = track.key, case .space = key.action, let last = track.path.last else { return }
+        // Drag distance is measured from where the finger is NOW, so a tiny drift while holding does not move the cursor.
+        track.trackpadOriginX = last.x
+        track.trackpadApplied = 0
+        track.trackpadMoved = false
+        isTrackpadActive = true
         feedback.play(.longPress)
     }
 
