@@ -8,7 +8,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private let clipboardPanel = ClipboardPanelView()
     private let snippetsPanel = SnippetsPanelView()
     private let cursorPad = CursorPadView()
-    private enum Panel { case keys, emoji, clipboard, snippets, cursor }
+    private let settingsPanel = QuickSettingsPanelView()
+    private enum Panel { case keys, emoji, clipboard, snippets, cursor, settings }
     /// The emoji panel replaces the suggestion bar too (like the stock emoji keyboard) and grows by the bar's height
     /// so the keyboard never changes size when switching.
     private lazy var emojiHeight = emojiPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor)
@@ -31,13 +32,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         suggestionBar.onMessageExpired = { [weak self] in self?.refreshState() }
         emojiPanel.delegate = self
         emojiPanel.isHidden = true
-        for panel in [clipboardPanel, snippetsPanel, cursorPad] as [UIView] { panel.isHidden = true }
+        for panel in [clipboardPanel, snippetsPanel, cursorPad, settingsPanel] as [UIView] { panel.isHidden = true }
         clipboardPanel.delegate = self
         snippetsPanel.delegate = self
         cursorPad.delegate = self
+        settingsPanel.delegate = self
         typing.onAsyncEdit = { [weak self] in self?.refreshState() }
 
-        let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView, emojiPanel, clipboardPanel, snippetsPanel, cursorPad])
+        let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView, emojiPanel, clipboardPanel, snippetsPanel, cursorPad, settingsPanel])
         stack.axis = .vertical
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -51,6 +53,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             clipboardPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
             snippetsPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
             cursorPad.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
+            settingsPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
         ])
         reloadSettings()
         refreshState()
@@ -95,7 +98,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     }
 
     private func reloadSettings() {
-        settings = SettingsStore.load()
+        settings = SettingsStore.loadForKeyboard()
         typing.settings = settings
         handleLearningReset()
         let theme = Theme.resolve(settings: settings, style: traitCollection.userInterfaceStyle)
@@ -106,6 +109,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         clipboardPanel.apply(theme: theme)
         snippetsPanel.apply(theme: theme)
         cursorPad.apply(theme: theme)
+        settingsPanel.configure(settings: settings, theme: theme, hasFullAccess: hasFullAccess)
         suggestionBar.apply(theme: theme)
         var toolbarItems = ToolbarLayout.visibleItems(settings.toolbarItems)
         if !settings.aiRewriteActions { toolbarItems.removeAll { $0 == .ai } }
@@ -230,6 +234,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         clipboardPanel.isHidden = panel != .clipboard
         snippetsPanel.isHidden = panel != .snippets
         cursorPad.isHidden = panel != .cursor
+        settingsPanel.isHidden = panel != .settings
         switch panel {
         case .emoji:
             emojiPanel.prepareForDisplay(recents: EmojiRecents.load())
@@ -239,6 +244,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             clipboardPanel.prepareForDisplay(hasFullAccess: hasFullAccess, hasNewClipboardText: clipboardHasNewText())
         case .snippets:
             snippetsPanel.setContent(shortcuts: settings.shortcuts, pinnedPhrases: settings.pinnedPhrases)
+        case .settings:
+            settingsPanel.configure(settings: settings, theme: Theme.resolve(settings: settings, style: traitCollection.userInterfaceStyle), hasFullAccess: hasFullAccess)
         case .keys, .cursor:
             break
         }
@@ -263,6 +270,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         case .cursor: showPanel(.cursor)
         case .paste: pasteFromClipboard()
         case .copy: copySelection()
+        case .settings: showPanel(.settings)
         case .ai: break // opens its menu
         }
     }
@@ -415,3 +423,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         }
     }
 }
+
+// MARK: - In-keyboard settings
+
+extension KeyboardViewController: QuickSettingsPanelDelegate {
+    func quickSettings(_ panel: QuickSettingsPanelView, didChange newSettings: KeyboardSettings) {
+        // Saved in the keyboard's own container (always works); mirrored to the app's copy when the App Group exists
+        // and Full Access allows the keyboard to write it.
+        let shared = (hasFullAccess && SettingsStore.isSharedContainerAvailable) ? SettingsStore.sharedDefaults : nil
+        SettingsStore.saveFromKeyboard(newSettings, shared: shared)
+        reloadSettings()
+        keyboardView.feedback.prepare()
+    }
+
+    func quickSettingsDidTapBack(_ panel: QuickSettingsPanelView) {
+        showPanel(.keys)
+        refreshState()
+    }
+}
+

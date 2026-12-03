@@ -2,7 +2,7 @@ import Foundation
 
 /// Buttons that can appear in the toolbar row of the suggestion bar.
 enum ToolbarItemID: String, CaseIterable, Codable, Identifiable {
-    case clipboard, snippets, emoji, cursor, ai, paste, copy
+    case clipboard, snippets, emoji, cursor, ai, paste, copy, settings
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum ToolbarItemID: String, CaseIterable, Codable, Identifiable {
         case .ai: return "AI actions"
         case .paste: return "Paste"
         case .copy: return "Copy selection"
+        case .settings: return "Keyboard settings"
         }
     }
 
@@ -28,6 +29,7 @@ enum ToolbarItemID: String, CaseIterable, Codable, Identifiable {
         case .ai: return "sparkles"
         case .paste: return "arrow.down.doc"
         case .copy: return "doc.on.doc"
+        case .settings: return "gearshape"
         }
     }
 

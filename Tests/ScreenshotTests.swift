@@ -67,4 +67,25 @@ final class ScreenshotTests: XCTestCase {
         s.oneHanded = .right
         render(name: "10-onehanded-390", width: 390, settings: s)
     }
+
+    func testRenderQuickSettingsPanel() {
+        for (name, style, full) in [("40-quicksettings-light", UIUserInterfaceStyle.light, false),
+                                    ("41-quicksettings-dark", UIUserInterfaceStyle.dark, true)] {
+            let theme = style == .dark ? Theme.dark : Theme.light
+            let panel = QuickSettingsPanelView()
+            var s = KeyboardSettings(); s.soundClicks = true; s.themeID = style == .dark ? "dark" : "auto"
+            panel.configure(settings: s, theme: theme, hasFullAccess: full)
+            let vc = UIViewController()
+            vc.overrideUserInterfaceStyle = style
+            panel.frame = CGRect(x: 0, y: 0, width: 390, height: KeyboardView.height(for: s) + SuggestionBarView.height)
+            vc.view.addSubview(panel)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+            window.rootViewController = vc
+            window.makeKeyAndVisible()
+            panel.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(size: panel.bounds.size).image { panel.layer.render(in: $0.cgContext) }
+            try? image.pngData()?.write(to: Self.outputDir.appendingPathComponent("\(name).png"))
+        }
+    }
 }
+
