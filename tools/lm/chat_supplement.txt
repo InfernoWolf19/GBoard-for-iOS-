@@ -1,0 +1,590 @@
+# Hand-written modern chat / everyday messaging sentences, authored for this project (CC0 / public domain dedication).
+# One sentence per line; "#" lines are comments. They are up-weighted by build_model.py so everyday phrasing
+# is covered even though the bulk corpus is textbook-style.
+thank you so much
+thank you for everything
+thanks a lot
+thanks for letting me know
+thanks for the help
+thanks for coming
+thank you for your time
+no problem
+no worries
+no way
+no idea
+you're welcome
+sounds good
+sounds great
+sounds like a plan
+sounds fun
+looks good to me
+looks great
+see you soon
+see you later
+see you tomorrow
+see you tonight
+see you there
+see you at the party
+talk to you later
+talk to you soon
+let me know
+let me know if you need anything
+let me check
+let me think about it
+let's go
+let's meet up
+let's talk later
+let's get dinner
+let's grab lunch
+let's catch up soon
+i love you
+i love it
+i love this song
+i love that
+i miss you
+i miss you so much
+i need you
+i need to go
+i need some help
+i need a break
+i think so
+i think that's right
+i don't know
+i don't think so
+i don't care
+i don't mind
+i didn't know that
+i can't wait
+i can't do it
+i can't make it
+i can't talk right now
+i won't be late
+i wasn't sure
+i'm sorry
+i'm sorry i'm late
+i'm so sorry
+i'm so tired
+i'm so excited
+i'm so happy for you
+i'm on my way
+i'm at home
+i'm at work
+i'm going to bed
+i'm going to be late
+i'm not sure
+i'm not feeling well
+i'm free tonight
+i'm here
+i'm back
+i'm good
+i'm fine
+i'm kidding
+i'm just kidding
+i'm in
+i'm down
+i'll be there
+i'll be right back
+i'll call you later
+i'll text you
+i'll let you know
+i'll see you soon
+i'll send it over
+i'll try my best
+i've got to go
+i've been busy
+i've never seen that
+i'd love to
+i'd like that
+i'd rather stay home
+you're the best
+you're so sweet
+you're right
+you're welcome
+you're awesome
+you're amazing
+you're kidding
+you're not going to believe this
+you should come
+you should try it
+you can do it
+you got this
+you know what i mean
+you know what
+you guys are the best
+you coming tonight
+you free later
+are you coming
+are you free tonight
+are you okay
+are you sure
+are you ready
+are you there
+are you home
+are we still on for tonight
+are they coming
+is it okay
+is that okay with you
+is everything okay
+is he coming
+is she home
+is there anything i can do
+do you want to come over
+do you want some coffee
+do you have a minute
+do you know what time it is
+do you need anything
+do you mind
+do you remember
+did you eat yet
+did you see that
+did you get my message
+did you get home safe
+did you sleep well
+where are you
+where are you now
+where are we meeting
+where did you go
+what are you doing
+what are you up to
+what are you doing tonight
+what time is it
+what time are you coming
+what time works for you
+what do you think
+what do you mean
+what happened
+what's up
+what's going on
+what's the plan
+what's wrong
+what's your name
+what's for dinner
+how are you
+how are you doing
+how was your day
+how was the party
+how's it going
+how's everything
+how about tomorrow
+how about you
+how much is it
+how long will it take
+how far is it
+when are you coming
+when can we meet
+when do you get off work
+when is the meeting
+why not
+why is that
+why are you late
+who is this
+who's coming
+who's there
+whose turn is it
+which one do you want
+can you call me
+can you send me the address
+can you help me
+can you pick me up
+can we talk
+can we meet tomorrow
+can i call you
+can i come over
+can i ask you something
+could you please send it
+could you call me back
+could we reschedule
+would you like some
+would you mind
+would love to
+will do
+will you be there
+will you come
+will be there soon
+good morning
+good morning everyone
+good afternoon
+good evening
+good night
+good night sleep well
+good luck
+good luck tomorrow
+good idea
+good to see you
+good to hear
+great job
+great idea
+great news
+great to hear
+nice to meet you
+nice work
+nice one
+happy birthday
+happy birthday to you
+happy new year
+happy anniversary
+happy holidays
+merry christmas
+congratulations on the new job
+congratulations to you both
+get well soon
+take care
+take your time
+have a great day
+have a good weekend
+have a safe trip
+have fun
+enjoy your meal
+safe travels
+miss you already
+love you too
+love you more
+me too
+me neither
+same here
+same to you
+likewise
+of course
+of course not
+for sure
+for real
+by the way
+in the meantime
+in a minute
+in a meeting right now
+on my way
+on the way home
+on second thought
+at the moment
+at least
+as soon as possible
+as far as i know
+as usual
+all good
+all set
+all right
+all done
+almost there
+about to leave
+just got home
+just woke up
+just a sec
+just checking in
+just wanted to say hi
+just letting you know
+just saw your message
+going to the gym
+going to the store
+going to be a little late
+heading out now
+heading home
+leaving now
+running late
+running a few minutes late
+stuck in traffic
+be right there
+be back soon
+be there in ten minutes
+be careful
+be safe
+call me when you can
+call me back
+call me later
+text me when you get there
+text me back
+text me the details
+send me the link
+send me a picture
+send me your address
+send it to me
+tell me more
+tell me about it
+tell her i said hi
+give me a call
+give me a minute
+give me a second
+get back to me
+get some rest
+get home safe
+let me know when you're here
+wait for me
+hold on
+hang on a sec
+hang in there
+come over
+come on
+come back soon
+come with us
+go ahead
+go for it
+go to sleep
+go home
+sorry about that
+sorry for the delay
+sorry to hear that
+sorry i missed your call
+sorry i didn't see your message
+pardon me
+excuse me
+oh no
+oh my god
+oh wow
+oh well
+oh yeah
+oh okay
+oh really
+oh that's great
+oh that's awesome
+ok
+okay
+okay sounds good
+okay see you then
+okay thanks
+ok cool
+alright
+yeah
+yeah sure
+yeah i know
+yeah that works
+yes please
+yes of course
+yep
+nope
+nah
+maybe later
+maybe tomorrow
+probably not
+definitely
+absolutely
+exactly
+totally
+seriously
+honestly
+actually
+basically
+literally
+apparently
+anyway
+anyways
+whatever
+whenever you're ready
+wherever you are
+however you want
+lol
+lol that's funny
+lol same
+lmao
+omg
+omg that's so funny
+omw
+omw now
+idk
+idk what to do
+idk maybe
+tbh
+tbh i'm not sure
+imo
+btw
+fyi
+asap
+brb
+ttyl
+gtg
+thx
+ty
+np
+pls
+plz
+dm me
+ily
+irl
+rn
+rn i'm busy
+hmm
+hmm let me think
+haha
+haha yeah
+haha that's great
+hahaha
+wow
+yay
+yay thank you
+aww thanks
+awesome
+awesome thank you
+amazing
+perfect
+perfect timing
+cool
+cool thanks
+sweet
+nice
+fun
+fine by me
+works for me
+works for us
+doesn't matter
+doesn't work
+doesn't sound right
+didn't work
+isn't it
+isn't that great
+wasn't me
+wasn't that fun
+aren't you coming
+weren't you there
+couldn't be better
+wouldn't it be nice
+shouldn't we go
+haven't seen you in ages
+hasn't started yet
+gonna be late
+gonna be fun
+gonna miss you
+gonna grab some food
+wanna hang out
+wanna come
+wanna get food
+gotta go
+gotta run
+gotta work tomorrow
+kinda tired
+kinda busy
+sorta
+lemme know
+gimme a minute
+dunno
+ya know
+y'all
+meet me at the cafe
+meet me outside
+meet at seven
+dinner at eight
+lunch tomorrow
+coffee later
+drinks tonight
+movie night
+game night
+pizza tonight
+what's the wifi password
+what's your address
+what's your number
+what's the weather like
+what's the score
+the weather is nice today
+it's raining
+it's so cold
+it's really hot
+it's late
+it's early
+it's fine
+it's okay
+it's not a big deal
+it's up to you
+it's your call
+it's on me
+it's been a while
+it's been so long
+it's a deal
+it was great
+it was so good
+it was amazing
+it is what it is
+that's great
+that's awesome
+that's funny
+that's true
+that's crazy
+that's so cool
+that's too bad
+that's fine
+that's right
+that's all
+that was fun
+that works
+that makes sense
+that sounds good
+this is great
+this is awesome
+this is so good
+this is my friend
+this is crazy
+there you go
+there's a problem
+there's no way
+there isn't enough time
+their house is nice
+they're coming over
+they're on their way
+they said they would be late
+we're here
+we're almost there
+we're on our way
+we're going to be late
+we're all set
+we're good
+we should go
+we should do this again
+we need to talk
+we can do it
+we'll see
+we'll be there
+we'll figure it out
+we've got time
+he's coming
+he's here
+he's not home
+she's here
+she's on her way
+she's so nice
+it's your turn
+you're going to love it
+you're going to be fine
+don't worry
+don't forget
+don't be late
+don't be silly
+don't go
+don't say that
+don't tell anyone
+doing great thanks
+doing well how about you
+feeling better today
+feeling sick
+feeling tired
+having a great time
+having dinner
+having lunch
+hope you feel better
+hope you're doing well
+hope to see you soon
+hope you had a great day
+hope everything is okay
+looking forward to it
+looking forward to seeing you
+looking for my keys
+waiting for you
+waiting outside
+working from home
+working late tonight
+studying for the exam
+thinking of you
+thinking about it
+need anything from the store
+want to grab a bite
+want to go
+making dinner
+cooking tonight
+watching a movie
+watching tv
+playing games
+reading a book
+heard you got the job
+heard that
+heard about it
+saw that
+saw you yesterday
+loved it
+loved the movie
+liked it
+missed you
