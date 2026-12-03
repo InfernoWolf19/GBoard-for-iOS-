@@ -26,7 +26,8 @@ jobs:
       - name: Run unit tests
         run: |
           set -o pipefail
-          xcodebuild test \
+          mkdir -p "$PWD/screenshots"
+          TEST_RUNNER_OPENBOARD_SCREENSHOT_DIR="$PWD/screenshots" xcodebuild test \
             -project OpenBoard.xcodeproj \
             -scheme OpenBoard \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
@@ -53,6 +54,12 @@ jobs:
         with:
           name: OpenBoard-unsigned-ipa
           path: OpenBoard-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
 
       - uses: actions/upload-artifact@v4
         if: failure()
