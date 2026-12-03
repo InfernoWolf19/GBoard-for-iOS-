@@ -291,7 +291,7 @@ struct FeedbackView: View {
     private func soundButton(_ title: String, _ id: UInt32) -> some View {
         Button { SoundDemo.play(id) } label: {
             VStack(spacing: 4) {
-                Image(systemName: "play.circle.fill").font(.title2)
+                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
                 Text(title).font(.footnote)
             }
             .frame(maxWidth: .infinity, minHeight: 56)

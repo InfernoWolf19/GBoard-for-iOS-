@@ -27,6 +27,7 @@ struct SettingsView: View {
                 }
         }
         .environmentObject(model)
+        .preferredColorScheme(AppLaunch.colorScheme)
         .fullScreenCover(item: $model.setup) { request in
             SetupGuideView(startStep: request.step)
                 .environmentObject(model)
@@ -84,6 +85,7 @@ struct HomeView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("home.setup")
                     .listRowBackground(Color.accentColor.opacity(0.12))
                 }

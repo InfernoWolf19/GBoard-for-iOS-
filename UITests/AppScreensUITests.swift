@@ -13,7 +13,8 @@ final class AppScreensUITests: XCTestCase {
     private func launch(route: String?, dark: Bool = false, size: String? = nil, demo: Bool = true, onboarded: Bool = true) -> XCUIApplication {
         XCUIDevice.shared.appearance = dark ? .dark : .light
         let app = XCUIApplication()
-        app.launchArguments += ["-OBFreshState", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // -OBColorScheme forces the app's appearance (XCUIDevice.appearance alone did not switch it on CI).
+        app.launchArguments += ["-OBColorScheme", dark ? "dark" : "light", "-OBFreshState", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if demo { app.launchArguments += ["-OBDemoData"] }
         if let route { app.launchArguments += ["-OBRoute", route] }
         if onboarded { app.launchArguments += ["-ob.onboarded", "YES"] }

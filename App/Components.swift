@@ -89,15 +89,13 @@ struct InfoRow: View {
         HStack(alignment: .top, spacing: DS.s3) {
             IconTile(symbol: symbol, color: color)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: DS.s2) {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    if let badge {
-                        Text(badge)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(color.opacity(0.15), in: Capsule())
-                            .foregroundStyle(color)
-                    }
+                Text(title).font(.subheadline.weight(.semibold))
+                if let badge {
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(color.opacity(0.15), in: Capsule())
+                        .foregroundStyle(color)
                 }
                 Text(text).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

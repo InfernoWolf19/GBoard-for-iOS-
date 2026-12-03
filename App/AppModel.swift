@@ -17,6 +17,15 @@ enum AppLaunch {
     static var demoData: Bool { arguments.contains("-OBDemoData") }
     static var route: String? { value(of: "-OBRoute") }
 
+    /// `-OBColorScheme dark|light` forces the appearance (UI-test screenshots); nil follows the system.
+    static var colorScheme: ColorScheme? {
+        switch value(of: "-OBColorScheme") {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+    }
+
     /// Setup step (1...3) to open straight away, from `-OBRoute setup1/2/3`.
     static var setupStep: Int? {
         guard let r = route, r.hasPrefix("setup"), let n = Int(r.dropFirst(5)), (1...3).contains(n) else { return nil }

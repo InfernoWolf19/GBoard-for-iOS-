@@ -229,9 +229,8 @@ struct SetupIllustration: View {
             if let badge {
                 Image(systemName: badge)
                     .font(.system(size: size * 0.28))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, badgeColor)
-                    .background(Circle().fill(Color(uiColor: .systemGroupedBackground)).padding(2))
+                    .foregroundStyle(badgeColor)
+                    .background(Circle().fill(Color.white).padding(2))
                     .offset(x: size * 0.34, y: size * 0.30)
             }
         }
