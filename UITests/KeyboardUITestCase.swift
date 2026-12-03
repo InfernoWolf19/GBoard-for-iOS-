@@ -7,10 +7,22 @@ class KeyboardUITestCase: XCTestCase {
     var app: XCUIApplication!
     var textView: XCUIElement { app.textViews["uitest.textview"] }
 
+    /// Subclasses that need to pass launch-time settings (or launch themselves) return false here.
+    class var autoLaunch: Bool { true }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
+        if Self.autoLaunch { launchHost() }
+    }
+
+    /// Launches the host app. The host ALWAYS resets the shared keyboard settings to defaults at launch, or applies
+    /// `settings` (a partial KeyboardSettings JSON object) when given, via the App Group (see App/UITestKeyboardHost.swift).
+    func launchHost(settings: [String: Any]? = nil) {
         app = XCUIApplication()
         app.launchArguments += ["-UITestKeyboardHost", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let settings, let data = try? JSONSerialization.data(withJSONObject: settings) {
+            app.launchArguments += ["-UITestApplySettings", data.base64EncodedString()]
+        }
         app.launch()
         XCTAssertTrue(textView.waitForExistence(timeout: 20), "test host text view missing\n\(app.debugDescription)")
         focusAndShowOpenBoard()
@@ -126,5 +138,46 @@ class KeyboardUITestCase: XCTestCase {
             Thread.sleep(forTimeInterval: 0.2)
         }
         return condition()
+    }
+
+    // MARK: - Extra helpers (features / settings tests)
+
+    func tapID(_ id: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
+        let e = element(ids: [id])
+        XCTAssertTrue(e.waitForExistence(timeout: timeout), "element \(id) not found", file: file, line: line)
+        e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// RGB (0-255) of one screen pixel, given in points.
+    func pixel(atX x: CGFloat, y: CGFloat) -> (r: Int, g: Int, b: Int)? {
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage else { return nil }
+        let scale = CGFloat(cg.width) / image.size.width
+        let rect = CGRect(x: (x * scale).rounded(.down), y: (y * scale).rounded(.down), width: 1, height: 1)
+        guard let one = cg.cropping(to: rect) else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(px[0]), Int(px[1]), Int(px[2]))
+    }
+
+    /// One continuous finger path through `points` (screen points), e.g. a glide over key centres.
+    @discardableResult
+    func swipe(through points: [CGPoint], duration: TimeInterval = 0.9, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        var err: NSString?
+        let ok = OBSynthesizeTouchPath(points.map { NSValue(cgPoint: $0) }, duration, &err)
+        if !ok {
+            XCTFail("touch-path synthesizer unavailable: \(err ?? "?")", file: file, line: line)
+        }
+        return ok
+    }
+
+    func note(_ name: String, _ body: String) {
+        let a = XCTAttachment(string: body)
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
     }
 }

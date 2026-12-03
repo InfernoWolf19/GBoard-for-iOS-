@@ -28,3 +28,20 @@ private struct UITestTextView: UIViewRepresentable {
 
     func updateUIView(_ uiView: UITextView, context: Context) {}
 }
+
+/// Launch-argument hooks for the end-to-end tests (UITests/). Only active with `-UITestKeyboardHost`.
+enum UITestSupport {
+    /// Writes the keyboard settings the keyboard extension will read through the App Group: defaults, or the
+    /// KeyboardSettings JSON (partial is fine, decoding is tolerant) given as base64 after `-UITestApplySettings`.
+    static func applyLaunchSettings() {
+        let args = CommandLine.arguments
+        guard args.contains("-UITestKeyboardHost") else { return }
+        var settings = KeyboardSettings()
+        if let i = args.firstIndex(of: "-UITestApplySettings"), i + 1 < args.count,
+           let data = Data(base64Encoded: args[i + 1]),
+           let decoded = try? JSONDecoder().decode(KeyboardSettings.self, from: data) {
+            settings = decoded
+        }
+        SettingsStore.save(settings)
+    }
+}

@@ -3,10 +3,13 @@
 #   1. build app + keyboard extension + UI tests for the simulator
 #   2. erase/boot a simulator, install the app, ENABLE the OpenBoard keyboard (AppleKeyboards), reboot
 #   3. run the XCUITests that type on the real keyboard
-# Usage: scripts/e2e-simulator.sh <simulator-udid>   (output in ./e2e-out)
+# Usage: scripts/e2e-simulator.sh <simulator-udid> [core|features]   (output in ./e2e-out)
+#   core     = KeyboardEndToEndTests (typing basics)
+#   features = glide, toolbar/panels, trackpad, app->keyboard settings sync, Full Access
 set -uo pipefail
 
-UDID="${1:?usage: e2e-simulator.sh <simulator-udid>}"
+UDID="${1:?usage: e2e-simulator.sh <simulator-udid> [core|features]}"
+SUITE="${2:-core}"
 OUT="$PWD/e2e-out"
 DD="$PWD/build-e2e"
 KB_ID="com.example.openboard.keyboard"
@@ -23,6 +26,19 @@ xcodebuild build-for-testing -project OpenBoard.xcodeproj -scheme OpenBoardUI \
 if [ "${PIPESTATUS[0]}" -ne 0 ]; then log "BUILD FAILED"; grep -E "error:" "$OUT/build.log" | sort -u | head -30; exit 1; fi
 APP="$DD/Build/Products/Debug-iphonesimulator/OpenBoard.app"
 [ -d "$APP/PlugIns/OpenBoardKeyboard.appex" ] || { log "keyboard extension is not embedded in $APP"; ls "$APP" "$APP/PlugIns"; exit 1; }
+
+# Entitlements really present in the built binaries (App Group sharing depends on them; CODE_SIGNING_ALLOWED=NO may strip them).
+{
+  for b in "$APP" "$APP/PlugIns/OpenBoardKeyboard.appex"; do
+    echo "== codesign -d --entitlements for $b"
+    codesign -d --entitlements - "$b" 2>&1 | head -30
+    echo "== signature of $b"; codesign -dv "$b" 2>&1 | grep -E "Signature|Identifier|flags" | head
+    exe="$b/$(basename "$b" | sed 's/\.[a-z]*$//')"
+    echo "== Mach-O __entitlements section of $exe"
+    xcrun otool -s __TEXT __entitlements "$exe" 2>&1 | head -5
+    xcrun strings -a "$exe" | grep -E "application-groups|group\.com\.example" | head -3
+  done
+} 2>&1 | tee "$OUT/entitlements.txt"
 
 # Host-side Simulator settings: never route the Mac's hardware keyboard into the simulator.
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO || true
@@ -133,10 +149,18 @@ fi
 echo "$ENABLED_WITH" > "$OUT/enabled-with.txt"
 log "keyboard enabled via: $ENABLED_WITH"
 
-# ---------------------------------------------------------------- 3. full suite
-run_tests "e2e" -only-testing:OpenBoardUITests/KeyboardEndToEndTests \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 150
-STATUS=$?
+# ---------------------------------------------------------------- 3. test suites
+TMO=(-test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 240)
+STATUS=0
+if [ "$SUITE" = "features" ]; then
+  run_tests "features" -only-testing:OpenBoardUITests/KeyboardFeaturesEndToEndTests "${TMO[@]}" || STATUS=1
+  run_tests "settings-sync" -only-testing:OpenBoardUITests/KeyboardSettingsSyncTests "${TMO[@]}" || STATUS=1
+  # Full Access last: it changes simulator state for everything after it.
+  run_tests "enable-fullaccess" -only-testing:OpenBoardUITests/EnableFullAccessViaSettingsTests "${TMO[@]}" || STATUS=1
+  run_tests "fullaccess" -only-testing:OpenBoardUITests/KeyboardFullAccessTests "${TMO[@]}" || STATUS=1
+else
+  run_tests "e2e" -only-testing:OpenBoardUITests/KeyboardEndToEndTests "${TMO[@]}" || STATUS=1
+fi
 xcrun simctl io "$UDID" screenshot "$OUT/sim-final.png" 2>/dev/null || true
 # Crash reports of the extension/app (a keyboard that crashes shows up here).
 mkdir -p "$OUT/crashes"; cp "$HOME"/Library/Logs/DiagnosticReports/*OpenBoard* "$OUT/crashes/" 2>/dev/null || true
