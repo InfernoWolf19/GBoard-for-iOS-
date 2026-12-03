@@ -159,6 +159,7 @@ final class ClipboardPanelView: UIView, UITableViewDataSource, UITableViewDelega
         stack.translatesAutoresizingMaskIntoConstraints = false
         noAccessView.addSubview(stack)
         noAccessView.accessibilityIdentifier = "ob-clip-noaccess"
+        noAccessView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             stack.centerYAnchor.constraint(equalTo: noAccessView.centerYAnchor),
             stack.leadingAnchor.constraint(equalTo: noAccessView.leadingAnchor, constant: 24),
