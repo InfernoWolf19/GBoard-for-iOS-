@@ -174,7 +174,6 @@ final class SuggestionBarView: UIView {
         showing.isHidden = false
         if open { dividers.forEach { $0.isHidden = true } }
         let changes = { [self] in
-            toggleButton.transform = open ? CGAffineTransform(rotationAngle: .pi) : .identity
             actionsButton.alpha = open ? 0 : 1 // the toolbar has its own ✨ button
             showing.alpha = 1; showing.transform = .identity
             hiding.alpha = 0; hiding.transform = CGAffineTransform(translationX: open ? -shift : shift, y: 0)
@@ -192,6 +191,10 @@ final class SuggestionBarView: UIView {
         } else {
             changes(); finish()
         }
+        // Swap the symbol instead of rotating the button: a rotated button reports a wrong accessibility frame,
+        // which broke VoiceOver/UI-test taps on it while the toolbar was open.
+        toggleButton.setImage(UIImage(systemName: open ? "chevron.left" : "chevron.right",
+                                      withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
         toggleButton.accessibilityLabel = open ? "Close toolbar" : "Toolbar"
     }
 

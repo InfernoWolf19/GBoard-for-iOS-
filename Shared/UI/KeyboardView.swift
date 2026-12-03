@@ -325,7 +325,12 @@ final class KeyboardView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { touchMoved(id: t, to: t.location(in: self), event: event) }
+        for t in touches {
+            // Touch hardware samples faster than the screen refreshes; iOS delivers the in-between samples as
+            // coalesced touches. Using them keeps the corners of a glide path that a busy frame would drop.
+            let samples = event?.coalescedTouches(for: t) ?? [t]
+            for sample in samples { touchMoved(id: t, to: sample.location(in: self), event: event) }
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
