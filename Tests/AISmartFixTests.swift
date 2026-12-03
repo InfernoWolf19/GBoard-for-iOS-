@@ -55,8 +55,8 @@ final class AISmartFixTests: XCTestCase {
     }
 
     func testTooManyChangesRejectsWholeRewrite() {
-        let plan = SmartFix.plan(original: "teh cat sat on teh mat in teh sun with teh dog",
-                                 corrected: "the cat sat on the mat in the sun with the dog")
+        let plan = SmartFix.plan(original: "teh cta wnet to teh stroe",
+                                 corrected: "the cat went to the store")
         XCTAssertEqual(plan.rejectionReason, "too many changes")
         XCTAssertTrue(plan.safeEdits.isEmpty)
     }
