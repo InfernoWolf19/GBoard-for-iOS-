@@ -9,6 +9,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private let snippetsPanel = SnippetsPanelView()
     private let cursorPad = CursorPadView()
     private enum Panel { case keys, emoji, clipboard, snippets, cursor }
+    /// The emoji panel replaces the suggestion bar too (like the stock emoji keyboard) and grows by the bar's height
+    /// so the keyboard never changes size when switching.
+    private lazy var emojiHeight = emojiPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor)
+    private var barWanted = true
+    private var currentPanel = Panel.keys
     private lazy var clipboardStore = ClipboardStore(fileURL: ClipboardStore.defaultFileURL())
     private static let lastClipboardChangeKey = "openboard.clipboard.lastSeenChangeCount"
     private var settings = KeyboardSettings()
@@ -42,7 +47,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             suggestionBar.heightAnchor.constraint(equalToConstant: SuggestionBarView.height),
-            emojiPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
+            emojiHeight,
             clipboardPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
             snippetsPanel.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
             cursorPad.heightAnchor.constraint(equalTo: keyboardView.heightAnchor),
@@ -109,7 +114,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         suggestionBar.slotsHidden = !settings.showSuggestions
         // The bar stays when suggestions are off but a toolbar exists, so the toolbar is still reachable.
         let barVisible = settings.showSuggestions || !toolbarItems.isEmpty
-        suggestionBar.isHidden = !barVisible
+        barWanted = barVisible
+        applyBarVisibility()
         keyboardView.topOverflowAllowance = barVisible ? SuggestionBarView.height : 0
         suggestionBar.actionsVisible = settings.aiRewriteActions
         rebuildActionsMenu()
@@ -209,8 +215,16 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     // MARK: - Panels
 
+    private func applyBarVisibility() {
+        let hideForEmoji = currentPanel == .emoji
+        suggestionBar.isHidden = !barWanted || hideForEmoji
+        emojiHeight.constant = (barWanted && hideForEmoji) ? SuggestionBarView.height : 0
+    }
+
     private func showPanel(_ panel: Panel) {
         keyboardView.cancelAllTouches()
+        currentPanel = panel
+        applyBarVisibility()
         keyboardView.isHidden = panel != .keys
         emojiPanel.isHidden = panel != .emoji
         clipboardPanel.isHidden = panel != .clipboard
