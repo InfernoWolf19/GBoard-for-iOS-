@@ -182,7 +182,12 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section {
-            Button("Reset all settings", role: .destructive) { settings = KeyboardSettings() }
+            Button("Forget what the keyboard learned") { settings.learningResetToken += 1 }
+            Button("Reset all settings", role: .destructive) {
+                let token = settings.learningResetToken
+                settings = KeyboardSettings()
+                settings.learningResetToken = token
+            }
         } footer: {
             Text("OpenBoard is an original keyboard and is not affiliated with Google.")
         }

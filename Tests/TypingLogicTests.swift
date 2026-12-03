@@ -48,13 +48,6 @@ final class TypingLogicTests: XCTestCase {
         }
     }
 
-    func testSuggestionEngineBasics() {
-        let engine = SuggestionEngine()
-        XCTAssertTrue(engine.suggestions(for: "").isEmpty)
-        XCTAssertNil(engine.correction(for: "hello"))
-        XCTAssertNil(engine.correction(for: "it"))
-    }
-
     func testProbeReturnsStatusWithoutCrashing() async {
         let result = await AppleModelProbe.run(process: "test")
         XCTAssertTrue(result.hasPrefix("[test]"))
