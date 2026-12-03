@@ -22,10 +22,14 @@ final class EnableKeyboardViaSettingsTests: XCTestCase {
 
     /// Finds a row by label (exact, or prefix when `prefix` is true) as static text, button or cell.
     private func rowCandidates(_ title: String, prefix: Bool) -> [XCUIElement] {
-        let p = NSPredicate(format: prefix ? "label BEGINSWITH %@" : "label == %@", title)
-        return [settings.staticTexts.matching(p).firstMatch,
+        // Rows are cells whose label may carry a value ("Keyboards, 2"); the nav-bar title has the bare label,
+        // so prefer cells and only then fall back to other elements.
+        let p = prefix
+            ? NSPredicate(format: "label BEGINSWITH %@", title)
+            : NSPredicate(format: "label == %@ OR label BEGINSWITH %@", title, title + ",")
+        return [settings.cells.matching(p).firstMatch,
                 settings.buttons.matching(p).firstMatch,
-                settings.cells.matching(p).firstMatch]
+                settings.staticTexts.matching(p).firstMatch]
     }
 
     @discardableResult
