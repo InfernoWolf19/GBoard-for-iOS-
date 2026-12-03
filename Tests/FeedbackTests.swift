@@ -1,7 +1,7 @@
 import XCTest
 import UIKit
 
-private final class FakeBackend: FeedbackBackend {
+private final class RecordingFeedbackBackend: FeedbackBackend {
     enum Call: Equatable { case impact(UIImpactFeedbackGenerator.FeedbackStyle), selection, sound(UInt32), prepare }
     var calls: [Call] = []
     func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle) { calls.append(.impact(style)) }
@@ -11,8 +11,8 @@ private final class FakeBackend: FeedbackBackend {
 }
 
 final class FeedbackTests: XCTestCase {
-    private func make(haptics: Bool = true, sound: Bool = true, strength: HapticStrength = .light, allowed: Bool = true) -> (KeyFeedback, FakeBackend) {
-        let b = FakeBackend()
+    private func make(haptics: Bool = true, sound: Bool = true, strength: HapticStrength = .light, allowed: Bool = true) -> (KeyFeedback, RecordingFeedbackBackend) {
+        let b = RecordingFeedbackBackend()
         let f = KeyFeedback(backend: b)
         f.allowed = allowed
         f.settings.haptics = haptics
@@ -93,7 +93,7 @@ final class FeedbackTests: XCTestCase {
     @MainActor
     func testKeyboardViewRoutesKeyEventsThroughFeedback() {
         let kb = KeyboardView()
-        let fake = FakeBackend()
+        let fake = RecordingFeedbackBackend()
         kb.feedback.backend = fake
         kb.feedbackAllowed = true
         var s = KeyboardSettings(); s.soundClicks = true
