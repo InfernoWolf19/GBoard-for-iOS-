@@ -4,6 +4,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private let keyboardView = KeyboardView()
     private let suggestionBar = SuggestionBarView()
     private let engine = SuggestionEngine()
+    private var settings = KeyboardSettings()
 
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
@@ -12,7 +13,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         super.viewDidLoad()
         keyboardView.delegate = self
         suggestionBar.delegate = self
-        suggestionBar.onDiagnostics = { [weak self] in
+        suggestionBar.onActionsTapped = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 let result = await AppleModelProbe.run(process: "keyboard")
@@ -30,9 +31,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             suggestionBar.heightAnchor.constraint(equalToConstant: 40),
-            keyboardView.heightAnchor.constraint(equalToConstant: 216),
         ])
+        reloadSettings()
         refreshState()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        keyboardView.forceFullWidth = false
+        reloadSettings()
     }
 
     override func viewWillLayoutSubviews() {
@@ -40,14 +47,34 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         super.viewWillLayoutSubviews()
     }
 
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        reloadSettings()
+    }
+
     override func textDidChange(_ textInput: UITextInput?) {
         refreshState()
+    }
+
+    private func reloadSettings() {
+        settings = SettingsStore.load()
+        let theme = Theme.resolve(settings: settings, style: traitCollection.userInterfaceStyle)
+        view.backgroundColor = theme.background.uiColor
+        keyboardView.apply(settings: settings, theme: theme)
+        keyboardView.feedbackAllowed = hasFullAccess
+        suggestionBar.apply(theme: theme)
+        suggestionBar.isHidden = !settings.showSuggestions
+        suggestionBar.actionsVisible = settings.aiRewriteActions
     }
 
     // MARK: - KeyboardViewDelegate
 
     func keyboardView(_ view: KeyboardView, requestsNextKeyboardFrom button: UIView, event: UIEvent) {
         handleInputModeList(from: button, with: event)
+    }
+
+    func keyboardViewRequestsFullWidth(_ view: KeyboardView) {
+        keyboardView.forceFullWidth = true
     }
 
     func keyboardView(_ view: KeyboardView, didTrigger action: KeyAction) {
@@ -68,7 +95,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         case .switchMode(let mode):
             keyboardView.setMode(mode)
         case .globe:
-            break // handled by the touch-event path above
+            break
         }
         refreshState()
     }
@@ -100,7 +127,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private func handleSpace() {
         let now = Date()
         let before = textDocumentProxy.documentContextBeforeInput
-        if now.timeIntervalSince(lastSpaceTap) < 1.0, TypingLogic.allowsDoubleSpacePeriod(before: before) {
+        if settings.doubleSpacePeriod, now.timeIntervalSince(lastSpaceTap) < 1.0,
+           TypingLogic.allowsDoubleSpacePeriod(before: before) {
             textDocumentProxy.deleteBackward()
             textDocumentProxy.insertText(". ")
         } else {
@@ -112,22 +140,30 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     private func autocorrectCurrentWord() {
         let word = TypingLogic.currentWord(before: textDocumentProxy.documentContextBeforeInput)
-        guard let fix = engine.correction(for: word) else { return }
+        guard !word.isEmpty else { return }
+        let replacement: String?
+        if let expansion = settings.expansion(for: word) {
+            replacement = expansion
+        } else if settings.autocorrect != .off, !settings.personalWords.contains(where: { $0.lowercased() == word.lowercased() }) {
+            replacement = engine.correction(for: word)
+        } else {
+            replacement = nil
+        }
+        guard let fix = replacement else { return }
         for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(fix)
     }
 
     private func refreshState() {
         let before = textDocumentProxy.documentContextBeforeInput
-        if keyboardView.shiftState != .capsLock {
+        if keyboardView.shiftState != .capsLock, settings.autoCapitalize, keyboardView.mode == .letters {
             let type = textDocumentProxy.autocapitalizationType ?? .none
-            let shouldCap = TypingLogic.shouldCapitalize(before: before, type: type)
-            if keyboardView.mode == .letters {
-                keyboardView.shiftState = shouldCap ? .on : .off
-            }
+            keyboardView.shiftState = TypingLogic.shouldCapitalize(before: before, type: type) ? .on : .off
         }
         keyboardView.returnTitle = Self.returnTitle(for: textDocumentProxy.returnKeyType ?? .default)
-        suggestionBar.update(engine.suggestions(for: TypingLogic.currentWord(before: before)))
+        if settings.showSuggestions {
+            suggestionBar.update(engine.suggestions(for: TypingLogic.currentWord(before: before)))
+        }
     }
 
     private static func returnTitle(for type: UIReturnKeyType) -> String {

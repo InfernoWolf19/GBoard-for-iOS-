@@ -41,7 +41,7 @@ final class TypingLogicTests: XCTestCase {
     func testLayoutRowWeightsSumToTen() {
         for mode in [KeyboardMode.letters, .numbers, .symbols] {
             for globe in [true, false] {
-                for row in KeyboardLayout.rows(for: mode, showsGlobe: globe) {
+                for row in KeyboardLayout.rows(for: mode, showsGlobe: globe, showsNumberRow: true) {
                     XCTAssertEqual(row.reduce(0) { $0 + $1.weight }, 10, accuracy: 0.001, "\(mode) globe=\(globe)")
                 }
             }

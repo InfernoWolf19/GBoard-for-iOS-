@@ -23,6 +23,11 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+    entitlements:
+      path: App/OpenBoard.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.example.openboard
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard
@@ -40,7 +45,12 @@ targets:
           NSExtensionAttributes:
             IsASCIICapable: true
             PrimaryLanguage: en-US
-            RequestsOpenAccess: false
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/OpenBoardKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.example.openboard
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard.keyboard

@@ -35,7 +35,7 @@ enum KeyboardLayout {
     }
 
     /// Rows for a mode. Every row's weights sum to 10 so key widths line up.
-    static func rows(for mode: KeyboardMode, showsGlobe: Bool) -> [[RowItem]] {
+    static func rows(for mode: KeyboardMode, showsGlobe: Bool, showsNumberRow: Bool = false) -> [[RowItem]] {
         var rows: [[RowItem]]
         switch mode {
         case .letters:
@@ -44,6 +44,7 @@ enum KeyboardLayout {
                 [.spacer(weight: 0.5)] + chars("asdfghjkl") + [.spacer(weight: 0.5)],
                 [.key(.shift, weight: 1.5)] + chars("zxcvbnm") + [.key(.delete, weight: 1.5)],
             ]
+            if showsNumberRow { rows.insert(chars("1234567890"), at: 0) }
             rows.append(bottomRow(modeKey: .switchMode(.numbers), showsGlobe: showsGlobe))
         case .numbers:
             rows = [
@@ -70,5 +71,37 @@ enum KeyboardLayout {
         row.append(.key(.space, weight: spaceWeight))
         row.append(.key(.returnKey, weight: 2.5))
         return row
+    }
+}
+
+extension KeyboardLayout {
+    /// Long-press alternates (lowercase). Uppercase is derived by the caller.
+    private static let alternateTable: [String: [String]] = [
+        "a": ["à", "á", "â", "ä", "æ", "ã", "å", "ā"],
+        "c": ["ç", "ć", "č"],
+        "d": ["ð"],
+        "e": ["è", "é", "ê", "ë", "ē", "ė", "ę"],
+        "i": ["î", "ï", "í", "ī", "į", "ì"],
+        "l": ["ł"],
+        "n": ["ñ", "ń"],
+        "o": ["ô", "ö", "ò", "ó", "œ", "ø", "ō", "õ"],
+        "s": ["ß", "ś", "š"],
+        "u": ["û", "ü", "ù", "ú", "ū"],
+        "y": ["ÿ", "ý"],
+        "z": ["ž", "ź", "ż"],
+        "0": ["°"],
+        "-": ["–", "—", "•"],
+        "$": ["€", "£", "¥", "¢"],
+        "&": ["§"],
+        "\"": ["“", "”", "„", "«", "»"],
+        "'": ["‘", "’", "`"],
+        ".": ["…"],
+        "?": ["¿"],
+        "!": ["¡"],
+    ]
+
+    static func alternates(for character: String, uppercase: Bool) -> [String] {
+        let base = alternateTable[character.lowercased()] ?? []
+        return uppercase ? base.map { $0.uppercased() } : base
     }
 }

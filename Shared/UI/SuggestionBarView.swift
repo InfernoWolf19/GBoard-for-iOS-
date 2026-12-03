@@ -6,9 +6,19 @@ protocol SuggestionBarDelegate: AnyObject {
 
 final class SuggestionBarView: UIView {
     weak var delegate: SuggestionBarDelegate?
-    var onDiagnostics: (() -> Void)?
+    /// Called when the trailing action button (✨) is tapped.
+    var onActionsTapped: (() -> Void)?
+
     private let stack = UIStackView()
+    private let actionsButton = UIButton(type: .system)
     private var buttons: [UIButton] = []
+    private var theme = Theme.light
+
+    var actionsVisible: Bool {
+        get { !actionsButton.isHidden }
+        set { actionsButton.isHidden = !newValue; trailingConstraint.constant = newValue ? -44 : 0 }
+    }
+    private var trailingConstraint: NSLayoutConstraint!
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -16,36 +26,43 @@ final class SuggestionBarView: UIView {
         stack.distribution = .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        trailingConstraint = stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -44),
+            trailingConstraint,
         ])
-        let diag = UIButton(type: .system)
-        diag.setTitle("🧪", for: .normal)
-        diag.accessibilityLabel = "Run AI diagnostics"
-        diag.addTarget(self, action: #selector(diagTapped), for: .touchUpInside)
-        diag.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(diag)
+        actionsButton.setTitle("✨", for: .normal)
+        actionsButton.accessibilityLabel = "AI actions"
+        actionsButton.addTarget(self, action: #selector(actionsTapped), for: .touchUpInside)
+        actionsButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(actionsButton)
         NSLayoutConstraint.activate([
-            diag.topAnchor.constraint(equalTo: topAnchor),
-            diag.bottomAnchor.constraint(equalTo: bottomAnchor),
-            diag.trailingAnchor.constraint(equalTo: trailingAnchor),
-            diag.widthAnchor.constraint(equalToConstant: 44),
+            actionsButton.topAnchor.constraint(equalTo: topAnchor),
+            actionsButton.bottomAnchor.constraint(equalTo: bottomAnchor),
+            actionsButton.trailingAnchor.constraint(equalTo: trailingAnchor),
+            actionsButton.widthAnchor.constraint(equalToConstant: 44),
         ])
         for _ in 0..<3 {
             let b = UIButton(type: .system)
             b.titleLabel?.font = .systemFont(ofSize: 17)
             b.titleLabel?.lineBreakMode = .byTruncatingTail
-            b.setTitleColor(.label, for: .normal)
             b.addTarget(self, action: #selector(tapped(_:)), for: .touchUpInside)
             buttons.append(b)
             stack.addArrangedSubview(b)
         }
+        apply(theme: .light)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func apply(theme: Theme) {
+        self.theme = theme
+        backgroundColor = theme.background.uiColor
+        buttons.forEach { $0.setTitleColor(theme.text.uiColor, for: .normal) }
+        actionsButton.setTitleColor(theme.accent.uiColor, for: .normal)
+    }
 
     func update(_ suggestions: [String]) {
         for (i, b) in buttons.enumerated() {
@@ -55,7 +72,7 @@ final class SuggestionBarView: UIView {
         }
     }
 
-    @objc private func diagTapped() { onDiagnostics?() }
+    @objc private func actionsTapped() { onActionsTapped?() }
 
     @objc private func tapped(_ sender: UIButton) {
         guard let title = sender.title(for: .normal), !title.isEmpty else { return }
