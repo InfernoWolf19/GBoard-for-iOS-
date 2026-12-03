@@ -3,23 +3,24 @@ import UIKit
 final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate, SuggestionBarDelegate {
     private let keyboardView = KeyboardView()
     private let suggestionBar = SuggestionBarView()
-    private let engine = SuggestionEngine()
     private var settings = KeyboardSettings()
 
+    private lazy var userModel = UserLanguageModel(fileURL: UserLanguageModel.defaultFileURL())
+    private lazy var router = IntelligenceRouter(local: LocalEngine(spell: SystemSpellSource(), user: userModel))
+
+    private var suggestionTask: Task<Void, Never>?
+    private var verifyTask: Task<Void, Never>?
+    private var lastCorrection: (original: String, corrected: String)?
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
+
+    // MARK: - Lifecycle
 
     override func viewDidLoad() {
         super.viewDidLoad()
         keyboardView.delegate = self
         suggestionBar.delegate = self
-        suggestionBar.onActionsTapped = { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                let result = await AppleModelProbe.run(process: "keyboard")
-                self.textDocumentProxy.insertText(result)
-            }
-        }
+        suggestionBar.onMessageExpired = { [weak self] in self?.refreshState() }
 
         let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView])
         stack.axis = .vertical
@@ -34,12 +35,27 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         ])
         reloadSettings()
         refreshState()
+        if router.aiUsable { AppleIntelligence.prewarm() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         keyboardView.forceFullWidth = false
         reloadSettings()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        suggestionTask?.cancel()
+        verifyTask?.cancel()
+        userModel.save()
+    }
+
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        suggestionTask?.cancel()
+        verifyTask?.cancel()
+        userModel.save()
     }
 
     override func viewWillLayoutSubviews() {
@@ -58,6 +74,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     private func reloadSettings() {
         settings = SettingsStore.load()
+        router.settings = settings
+        handleLearningReset()
         let theme = Theme.resolve(settings: settings, style: traitCollection.userInterfaceStyle)
         view.backgroundColor = theme.background.uiColor
         keyboardView.apply(settings: settings, theme: theme)
@@ -65,6 +83,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         suggestionBar.apply(theme: theme)
         suggestionBar.isHidden = !settings.showSuggestions
         suggestionBar.actionsVisible = settings.aiRewriteActions
+        rebuildActionsMenu()
+    }
+
+    private func handleLearningReset() {
+        let key = "openboard.lastLearningResetToken"
+        if UserDefaults.standard.integer(forKey: key) != settings.learningResetToken {
+            userModel.reset()
+            UserDefaults.standard.set(settings.learningResetToken, forKey: key)
+        }
     }
 
     // MARK: - KeyboardViewDelegate
@@ -80,17 +107,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     func keyboardView(_ view: KeyboardView, didTrigger action: KeyAction) {
         switch action {
         case .character(let c):
-            let text = (keyboardView.mode == .letters && keyboardView.shiftState != .off) ? c.uppercased() : c
-            textDocumentProxy.insertText(text)
-            if keyboardView.shiftState == .on { keyboardView.shiftState = .off }
+            handleCharacter(c)
         case .shift:
             handleShift()
         case .delete:
-            textDocumentProxy.deleteBackward()
+            handleDelete()
         case .space:
             handleSpace()
         case .returnKey:
-            autocorrectCurrentWord()
+            finishWord(trailing: "\n")
             textDocumentProxy.insertText("\n")
         case .switchMode(let mode):
             keyboardView.setMode(mode)
@@ -103,13 +128,25 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     // MARK: - SuggestionBarDelegate
 
     func suggestionBar(_ bar: SuggestionBarView, didSelect suggestion: String) {
-        let word = TypingLogic.currentWord(before: textDocumentProxy.documentContextBeforeInput)
+        let before = textDocumentProxy.documentContextBeforeInput
+        let word = TypingLogic.currentWord(before: before)
+        let ctx = TypingLogic.context(before: before)
         for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
         textDocumentProxy.insertText(suggestion + " ")
+        lastCorrection = nil
+        learn(suggestion, previous: ctx.words.last)
         refreshState()
     }
 
-    // MARK: - Behavior
+    // MARK: - Typing behavior
+
+    private func handleCharacter(_ c: String) {
+        let isWordChar = c.allSatisfy { $0.isLetter || $0 == "'" }
+        if !isWordChar { finishWord(trailing: c) } else { lastCorrection = nil }
+        let upper = keyboardView.mode == .letters && keyboardView.shiftState != .off
+        textDocumentProxy.insertText(upper ? c.uppercased() : c)
+        if keyboardView.shiftState == .on { keyboardView.shiftState = .off }
+    }
 
     private func handleShift() {
         let now = Date()
@@ -131,28 +168,95 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
            TypingLogic.allowsDoubleSpacePeriod(before: before) {
             textDocumentProxy.deleteBackward()
             textDocumentProxy.insertText(". ")
+            lastCorrection = nil
         } else {
-            autocorrectCurrentWord()
+            finishWord(trailing: " ")
             textDocumentProxy.insertText(" ")
         }
         lastSpaceTap = now
+        scheduleVerifyIfNeeded()
     }
 
-    private func autocorrectCurrentWord() {
-        let word = TypingLogic.currentWord(before: textDocumentProxy.documentContextBeforeInput)
-        guard !word.isEmpty else { return }
-        let replacement: String?
-        if let expansion = settings.expansion(for: word) {
-            replacement = expansion
-        } else if settings.autocorrect != .off, !settings.personalWords.contains(where: { $0.lowercased() == word.lowercased() }) {
-            replacement = engine.correction(for: word)
-        } else {
-            replacement = nil
+    /// Backspace right after an autocorrect restores what the user actually typed (and remembers it).
+    private func handleDelete() {
+        verifyTask?.cancel()
+        if let lc = lastCorrection {
+            let before = textDocumentProxy.documentContextBeforeInput ?? ""
+            if before.hasSuffix(lc.corrected + " ") || before.hasSuffix(lc.corrected) {
+                let trailing = before.hasSuffix(lc.corrected + " ") ? 1 : 0
+                for _ in 0..<(lc.corrected.count + trailing) { textDocumentProxy.deleteBackward() }
+                textDocumentProxy.insertText(lc.original)
+                if settings.learnFromTyping { userModel.observe(word: lc.original, previous: nil, weight: 2) }
+                lastCorrection = nil
+                return
+            }
         }
-        guard let fix = replacement else { return }
-        for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(fix)
+        lastCorrection = nil
+        textDocumentProxy.deleteBackward()
     }
+
+    // MARK: - Word completion: shortcuts, autocorrect, learning
+
+    private var pendingVerify: (word: String, preceding: String)?
+
+    /// Called just before a space / punctuation / return is inserted.
+    private func finishWord(trailing: String) {
+        pendingVerify = nil
+        let before = textDocumentProxy.documentContextBeforeInput
+        let word = TypingLogic.currentWord(before: before)
+        guard !word.isEmpty else { lastCorrection = nil; return }
+        let ctx = TypingLogic.context(before: before)
+
+        if let expansion = settings.expansion(for: word) {
+            replaceCurrentWord(word, with: expansion)
+            lastCorrection = (word, expansion)
+            return
+        }
+        if let fix = router.local.correction(for: word, context: ctx, level: settings.autocorrect,
+                                             personalWords: settings.personalWords) {
+            replaceCurrentWord(word, with: fix)
+            lastCorrection = (word, fix)
+            learn(fix, previous: ctx.words.last)
+            return
+        }
+        lastCorrection = nil
+        learn(word, previous: ctx.words.last)
+        if settings.autocorrect != .off, word.count >= 2 {
+            pendingVerify = (word, String(before?.dropLast(word.count) ?? ""))
+        }
+    }
+
+    private func replaceCurrentWord(_ word: String, with replacement: String) {
+        for _ in 0..<word.count { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(replacement)
+    }
+
+    private func learn(_ word: String, previous: String?) {
+        guard settings.learnFromTyping else { return }
+        userModel.observe(word: word, previous: previous)
+    }
+
+    /// Context-aware real-word correction using Apple's on-device model (their/there, your/you're...).
+    /// Runs after the space has been inserted and only applies if the text hasn't changed since.
+    private func scheduleVerifyIfNeeded() {
+        verifyTask?.cancel()
+        guard let pending = pendingVerify, router.aiUsable else { return }
+        pendingVerify = nil
+        let expectedSuffix = pending.word + " "
+        verifyTask = Task { [weak self] in
+            guard let self else { return }
+            guard let fixed = await self.router.aiVerify(word: pending.word, contextText: String(pending.preceding.suffix(300))),
+                  !Task.isCancelled else { return }
+            let now = self.textDocumentProxy.documentContextBeforeInput ?? ""
+            guard now.hasSuffix(expectedSuffix) else { return }
+            for _ in 0..<expectedSuffix.count { self.textDocumentProxy.deleteBackward() }
+            self.textDocumentProxy.insertText(fixed + " ")
+            self.lastCorrection = (pending.word, fixed)
+            self.refreshState()
+        }
+    }
+
+    // MARK: - Suggestions
 
     private func refreshState() {
         let before = textDocumentProxy.documentContextBeforeInput
@@ -161,9 +265,90 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
             keyboardView.shiftState = TypingLogic.shouldCapitalize(before: before, type: type) ? .on : .off
         }
         keyboardView.returnTitle = Self.returnTitle(for: textDocumentProxy.returnKeyType ?? .default)
-        if settings.showSuggestions {
-            suggestionBar.update(engine.suggestions(for: TypingLogic.currentWord(before: before)))
+        updateSuggestions(before: before)
+    }
+
+    private func updateSuggestions(before: String?) {
+        guard settings.showSuggestions else { return }
+        let word = TypingLogic.currentWord(before: before)
+        let ctx = TypingLogic.context(before: before)
+        let localList = router.local.suggestions(prefix: word, context: ctx, personalWords: settings.personalWords)
+        suggestionBar.update(localList)
+
+        suggestionTask?.cancel()
+        guard router.aiUsable else { return }
+        let snapshot = before ?? ""
+        let contextText = String(snapshot.dropLast(word.count).suffix(400))
+        suggestionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000) // debounce while the user is typing
+            guard !Task.isCancelled, let self else { return }
+            guard let merged = await self.router.aiSuggestions(contextText: contextText, prefix: word, local: localList),
+                  !Task.isCancelled,
+                  (self.textDocumentProxy.documentContextBeforeInput ?? "") == snapshot else { return }
+            self.suggestionBar.update(merged)
         }
+    }
+
+    // MARK: - ✨ Rewrite actions
+
+    private func rebuildActionsMenu() {
+        let aiReady = router.aiUsable
+        var items: [(title: String, handler: () -> Void)] = []
+        for style in RewriteStyle.allCases {
+            if style != .fix && !aiReady { continue }
+            let title = (style == .fix && !aiReady) ? "Fix spelling (offline)" : style.title
+            items.append((title, { [weak self] in self?.runRewrite(style) }))
+        }
+        suggestionBar.setMenu(items)
+    }
+
+    /// The selected text, or else the current paragraph before the cursor.
+    private func rewriteTarget() -> (text: String, isSelection: Bool) {
+        if let selected = textDocumentProxy.selectedText, !selected.isEmpty { return (selected, true) }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        var paragraph = before.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        if paragraph.count > 500 {
+            paragraph = String(paragraph.suffix(500))
+            if let space = paragraph.firstIndex(of: " ") { paragraph = String(paragraph[paragraph.index(after: space)...]) }
+        }
+        return (paragraph, false)
+    }
+
+    private func runRewrite(_ style: RewriteStyle) {
+        let (target, isSelection) = rewriteTarget()
+        guard !target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            suggestionBar.showMessage("Nothing to rewrite yet")
+            return
+        }
+        suggestionBar.showMessage("✨ Working…", duration: nil)
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.router.rewrite(target, style: style)
+            switch outcome {
+            case .text(let newText, _):
+                self.applyRewrite(newText, replacing: target, isSelection: isSelection)
+            case .unavailable:
+                self.suggestionBar.showMessage("On-device AI isn't available here")
+            case .failed:
+                self.suggestionBar.showMessage("Couldn't rewrite that")
+            }
+        }
+    }
+
+    private func applyRewrite(_ newText: String, replacing target: String, isSelection: Bool) {
+        if isSelection {
+            guard textDocumentProxy.selectedText == target else {
+                suggestionBar.showMessage("Text changed, try again"); return
+            }
+            textDocumentProxy.insertText(newText)
+        } else {
+            let before = textDocumentProxy.documentContextBeforeInput ?? ""
+            guard before.hasSuffix(target) else { suggestionBar.showMessage("Text changed, try again"); return }
+            for _ in 0..<target.count { textDocumentProxy.deleteBackward() }
+            textDocumentProxy.insertText(newText)
+        }
+        lastCorrection = nil
+        refreshState()
     }
 
     private static func returnTitle(for type: UIReturnKeyType) -> String {

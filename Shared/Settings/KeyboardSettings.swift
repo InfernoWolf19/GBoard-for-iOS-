@@ -61,6 +61,8 @@ struct KeyboardSettings: Codable, Equatable {
     // Personalisation
     var shortcuts: [TextShortcut] = []
     var personalWords: [String] = []
+    /// Bumped by the app to ask the keyboard to wipe its learned data (the app can't reach the keyboard's container).
+    var learningResetToken = 0
 
     init() {}
 
@@ -68,7 +70,7 @@ struct KeyboardSettings: Codable, Equatable {
         case themeID, customTheme, keyCornerRadius, keyHeightScale, fontScale, showNumberRow, oneHanded,
              keyPopups, autoCapitalize, doubleSpacePeriod, longPressAccents, glideTyping, showSuggestions,
              autocorrect, learnFromTyping, haptics, hapticStrength, soundClicks, aiMode, aiRewriteActions,
-             shortcuts, personalWords
+             shortcuts, personalWords, learningResetToken
     }
 
     /// Tolerant decoding: missing keys (from older saved versions) fall back to defaults.
@@ -97,6 +99,7 @@ struct KeyboardSettings: Codable, Equatable {
         aiRewriteActions = c.value(.aiRewriteActions, d.aiRewriteActions)
         shortcuts = c.value(.shortcuts, d.shortcuts)
         personalWords = c.value(.personalWords, d.personalWords)
+        learningResetToken = c.value(.learningResetToken, d.learningResetToken)
     }
 
     /// Expands a typed shortcut trigger (case-insensitive), or nil.
