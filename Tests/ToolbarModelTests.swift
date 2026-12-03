@@ -5,7 +5,7 @@ final class ToolbarModelTests: XCTestCase {
     func testDefaultOrderAndVisibility() {
         let d = ToolbarLayout.defaultEntries
         XCTAssertEqual(d.compactMap(\.item), ToolbarItemID.allCases)
-        XCTAssertEqual(ToolbarLayout.visibleItems(d), [.clipboard, .snippets, .emoji, .cursor, .ai, .paste])
+        XCTAssertEqual(ToolbarLayout.visibleItems(d), [.clipboard, .snippets, .emoji, .cursor, .ai, .paste, .settings])
         XCTAssertFalse(d.first { $0.id == "copy" }!.visible, "copy is opt-in")
     }
 
@@ -19,7 +19,7 @@ final class ToolbarModelTests: XCTestCase {
     func testReorder() {
         let d = ToolbarLayout.defaultEntries
         XCTAssertEqual(ToolbarLayout.moved(d, from: [0], to: 3).compactMap(\.item),
-                       [.snippets, .emoji, .clipboard, .cursor, .ai, .paste, .copy])
+                       [.snippets, .emoji, .clipboard, .cursor, .ai, .paste, .copy, .settings])
         XCTAssertEqual(ToolbarLayout.moved(d, from: [3], to: 0).first?.item, .cursor)
         XCTAssertEqual(ToolbarLayout.moved(d, from: [0], to: d.count).last?.item, .clipboard)
         XCTAssertEqual(ToolbarLayout.moved(d, from: [0, 1], to: 4).compactMap(\.item).prefix(4),
@@ -31,7 +31,7 @@ final class ToolbarModelTests: XCTestCase {
     func testHidingRemovesFromVisibleButKeepsPosition() {
         var d = ToolbarLayout.defaultEntries
         d[1].visible = false // snippets
-        XCTAssertEqual(ToolbarLayout.visibleItems(d), [.clipboard, .emoji, .cursor, .ai, .paste])
+        XCTAssertEqual(ToolbarLayout.visibleItems(d), [.clipboard, .emoji, .cursor, .ai, .paste, .settings])
         XCTAssertEqual(d[1].item, .snippets)
         for i in d.indices { d[i].visible = false }
         XCTAssertTrue(ToolbarLayout.visibleItems(d).isEmpty)
@@ -41,7 +41,7 @@ final class ToolbarModelTests: XCTestCase {
         var weird = [ToolbarEntry(.emoji), ToolbarEntry(.clipboard, visible: false), ToolbarEntry(.emoji)]
         weird.insert(try! JSONDecoder().decode(ToolbarEntry.self, from: #"{"id":"teleport"}"#.data(using: .utf8)!), at: 1)
         let n = ToolbarLayout.normalized(weird)
-        XCTAssertEqual(n.compactMap(\.item), [.emoji, .clipboard, .snippets, .cursor, .ai, .paste, .copy])
+        XCTAssertEqual(n.compactMap(\.item), [.emoji, .clipboard, .snippets, .cursor, .ai, .paste, .copy, .settings])
         XCTAssertFalse(n[1].visible, "user's choice survives")
         XCTAssertEqual(n.count, Set(n.map(\.id)).count)
     }
