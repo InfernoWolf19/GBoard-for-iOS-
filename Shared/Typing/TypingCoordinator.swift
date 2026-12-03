@@ -39,6 +39,8 @@ final class TypingCoordinator {
     var mode: KeyboardMode = .letters
     private(set) var lastCorrection: (original: String, corrected: String)?
     private(set) var lastGlide: (word: String, alternates: [String])?
+    /// Diagnostics for the last glide (debug builds expose it to UI tests).
+    private(set) var lastGlideDebug = ""
 
     /// Called after an asynchronous edit (AI correction) changed the text.
     var onAsyncEdit: (() -> Void)?
@@ -319,6 +321,12 @@ final class TypingCoordinator {
                 return user.unigramScore(w) + 1.5 * (previous.map { user.bigramScore(previous: $0, next: w) } ?? 0)
             },
             priorWeight: model == nil ? 0.25 : 0.12)
+        #if DEBUG
+        let seq = String(GlideDecoder.keySequence(path: path, centers: centers))
+        let pool = (seq.first).flatMap { f in seq.last.map { l in model?.words(first: f, last: l).count ?? -1 } } ?? -2
+        lastGlideDebug = "model=\(model != nil) points=\(path.count) keyW=\(Int(keyWidth)) seq=\(seq) pool=\(pool) top="
+            + results.prefix(5).map { "\($0.word):\(String(format: "%.2f", $0.shape))/\(String(format: "%.2f", $0.score))" }.joined(separator: ",")
+        #endif
         guard let best = results.first else { return false }
 
         if startsNewWord {

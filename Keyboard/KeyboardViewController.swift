@@ -9,6 +9,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private let snippetsPanel = SnippetsPanelView()
     private let cursorPad = CursorPadView()
     private let settingsPanel = QuickSettingsPanelView()
+    #if DEBUG
+    /// Debug builds only: carries glide-decoder diagnostics for the simulator UI tests.
+    private let debugGlideLabel: UILabel = {
+        let l = UILabel(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
+        l.alpha = 0.02
+        l.isAccessibilityElement = true
+        l.accessibilityIdentifier = "ob-debug-glide"
+        l.accessibilityLabel = "none"
+        return l
+    }()
+    #endif
     private enum Panel { case keys, emoji, clipboard, snippets, cursor, settings }
     /// The emoji panel replaces the suggestion bar too (like the stock emoji keyboard) and grows by the bar's height
     /// so the keyboard never changes size when switching.
@@ -37,6 +48,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         snippetsPanel.delegate = self
         cursorPad.delegate = self
         settingsPanel.delegate = self
+        #if DEBUG
+        view.addSubview(debugGlideLabel)
+        #endif
         typing.onAsyncEdit = { [weak self] in self?.refreshState() }
 
         let stack = UIStackView(arrangedSubviews: [suggestionBar, keyboardView, emojiPanel, clipboardPanel, snippetsPanel, cursorPad, settingsPanel])
@@ -168,6 +182,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     func keyboardView(_ view: KeyboardView, didFinishGlide path: [CGPoint]) {
         let ok = typing.glide(path: path, centers: keyboardView.letterKeyCenters, keyWidth: keyboardView.keyWidthEstimate)
+        #if DEBUG
+        debugGlideLabel.accessibilityLabel = typing.lastGlideDebug
+        #endif
         if !ok { suggestionBar.showMessage("Couldn't read that swipe") }
         refreshState()
     }
