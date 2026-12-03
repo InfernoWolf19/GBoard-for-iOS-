@@ -52,6 +52,14 @@ final class TypingCoordinator {
         await self.router.rewrite(text, style: style)
     }
 
+    /// Sentence-level AI fix: (sentence, preceding text, hint, stillValid, deliver). Default uses the router's scheduler.
+    lazy var aiSmartFix: (String, String, AIFieldHint, @escaping @MainActor () -> Bool, @escaping @MainActor (SmartFixPlan) -> Void) -> Void = {
+        [unowned self] sentence, context, hint, stillValid, deliver in
+        _ = self.router.requestSmartFix(sentence: sentence, contextText: context, hint: hint, stillValid: stillValid, deliver: deliver)
+    }
+    /// Set by the controller from the text field's keyboard/content type.
+    var fieldHint: AIFieldHint = .general
+
     private var lastShiftTap = Date.distantPast
     private var lastSpaceTap = Date.distantPast
     private var pendingVerify: (word: String, preceding: String)?
@@ -88,6 +96,7 @@ final class TypingCoordinator {
         let upper = mode == .letters && shiftState != .off
         proxy.insertText(upper ? c.uppercased() : c)
         if shiftState == .on { shiftState = .off; shiftIsAuto = false }
+        if c.count == 1, ".!?".contains(c) { scheduleSmartFix() }
     }
 
     private func tapShift(now: Date) {
@@ -207,6 +216,50 @@ final class TypingCoordinator {
             self.lastCorrection = (pending.word, fixed)
             self.onAsyncEdit?()
         }
+    }
+
+    // MARK: - Sentence-level smart fix
+
+    /// The sentence that ends the text before the cursor (with its final punctuation), and the text before it.
+    static func lastSentence(in text: String) -> (sentence: String, preceding: String)? {
+        var body = Substring(text)
+        while let l = body.last, l == " " { body = body.dropLast() }
+        guard let end = body.last, ".!?".contains(end) else { return nil }
+        let inner = body.dropLast()
+        var start = inner.startIndex
+        if let boundary = inner.lastIndex(where: { ".!?\n".contains($0) }) { start = inner.index(after: boundary) }
+        var sentence = String(body[start...])
+        let leading = sentence.prefix { $0 == " " }.count
+        sentence = String(sentence.dropFirst(leading))
+        guard sentence.count >= 8, sentence.count <= 300 else { return nil }
+        return (sentence, String(body[body.startIndex..<start]))
+    }
+
+    private func scheduleSmartFix() {
+        guard settings.autocorrect != .off, aiAvailable(),
+              let (sentence, preceding) = Self.lastSentence(in: proxy.documentContextBeforeInput ?? "") else { return }
+        aiSmartFix(sentence, String(preceding.suffix(300)), fieldHint,
+                   { [weak self] in self?.sentenceStillAtEnd(sentence) != nil },
+                   { [weak self] plan in self?.applySmartFix(plan, to: sentence) })
+    }
+
+    /// Returns the whitespace after `sentence` if it is still the last thing in the field.
+    private func sentenceStillAtEnd(_ sentence: String) -> String? {
+        let now = proxy.documentContextBeforeInput ?? ""
+        guard let r = now.range(of: sentence, options: .backwards) else { return nil }
+        let tail = now[r.upperBound...]
+        guard tail.count <= 2, tail.allSatisfy({ $0 == " " }) else { return nil }
+        return String(tail)
+    }
+
+    private func applySmartFix(_ plan: SmartFixPlan, to sentence: String) {
+        guard !plan.safeEdits.isEmpty, let tail = sentenceStillAtEnd(sentence) else { return }
+        let (fixed, _) = SmartFix.apply(plan.safeEdits, to: sentence)
+        guard fixed != sentence else { return }
+        for _ in 0..<(sentence.count + tail.count) { proxy.deleteBackward() }
+        proxy.insertText(fixed + tail)
+        lastCorrection = (sentence, fixed)
+        onAsyncEdit?()
     }
 
     /// Waits for an in-flight AI correction (used by tests).

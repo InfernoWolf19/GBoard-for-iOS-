@@ -10,8 +10,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
     private lazy var router = IntelligenceRouter(local: LocalEngine(spell: SystemSpellSource(), user: userModel))
     private lazy var typing = TypingCoordinator(proxy: SystemTextProxy(controller: self), router: router)
 
-    private var suggestionTask: Task<Void, Never>?
-
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
@@ -37,7 +35,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         ])
         reloadSettings()
         refreshState()
-        if router.aiUsable { AppleIntelligence.prewarm() }
+        router.prewarmAI()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -49,14 +47,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        suggestionTask?.cancel()
+        router.cancelAI()
         typing.cancelAsyncWork()
         userModel.save()
     }
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        suggestionTask?.cancel()
+        router.cancelAI()
         typing.cancelAsyncWork()
         userModel.save()
     }
@@ -143,6 +141,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         let returnType = textDocumentProxy.returnKeyType ?? .default
         keyboardView.returnTitle = Self.returnTitle(for: returnType)
         keyboardView.returnProminent = Self.isProminent(returnType)
+        typing.fieldHint = AIFieldHint(keyboardType: textDocumentProxy.keyboardType, contentType: textDocumentProxy.textContentType)
         updateSuggestions()
     }
 
@@ -151,19 +150,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate,
         let local = typing.suggestions()
         suggestionBar.update(local)
 
-        suggestionTask?.cancel()
-        guard router.aiUsable, typing.lastGlide == nil else { return }
-        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        // The Apple model only ever upgrades what is already on screen, at word boundaries / idle pauses.
+        guard router.aiUsable, typing.lastGlide == nil else { router.cancelAI(); return }
+        let before = textDocumentProxy.documentContextBeforeInput
         let word = TypingLogic.currentWord(before: before)
-        let contextText = String(before.dropLast(word.count).suffix(400))
-        suggestionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled, let self else { return }
-            guard let merged = await self.router.aiSuggestions(contextText: contextText, prefix: word, local: local),
-                  !Task.isCancelled,
-                  (self.textDocumentProxy.documentContextBeforeInput ?? "") == before else { return }
-            self.suggestionBar.update(merged)
-        }
+        guard let trigger = AITrigger.policy(before: before, prefix: word) else { router.cancelAI(); return }
+        let snapshot = before ?? ""
+        _ = router.requestSuggestions(
+            contextText: String(snapshot.dropLast(word.count)), prefix: word, local: local,
+            hint: typing.fieldHint, trigger: trigger,
+            stillValid: { [weak self] in (self?.textDocumentProxy.documentContextBeforeInput ?? "") == snapshot },
+            deliver: { [weak self] merged in self?.suggestionBar.update(merged) })
     }
 
     // MARK: - Emoji

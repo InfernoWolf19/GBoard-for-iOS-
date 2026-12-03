@@ -334,4 +334,66 @@ final class TypingCoordinatorTests: XCTestCase {
         let r = await coordinator.rewrite(style: .fix)
         XCTAssertEqual(r, .nothingToRewrite)
     }
+
+    // MARK: - Sentence smart fix
+
+    func testLastSentenceExtraction() {
+        let r = TypingCoordinator.lastSentence(in: "Hello there. i went to teh store.")
+        XCTAssertEqual(r?.sentence, "i went to teh store.")
+        XCTAssertEqual(r?.preceding, "Hello there.")
+        XCTAssertNil(TypingCoordinator.lastSentence(in: "no punctuation here"))
+        XCTAssertNil(TypingCoordinator.lastSentence(in: "Hi."), "too short to be worth a model call")
+    }
+
+    func testSmartFixAppliesSafeEditsAndBackspaceUndoesIt() {
+        coordinator.aiAvailable = { true }
+        coordinator.aiSmartFix = { sentence, _, _, stillValid, deliver in
+            XCTAssertEqual(sentence, "i went to teh store.")
+            XCTAssertTrue(stillValid())
+            deliver(SmartFix.plan(original: sentence, corrected: "I went to the store."))
+        }
+        coordinator.settings.autocorrect = .gentle
+        proxy.text = "i went to teh store"
+        coordinator.handle(.character("."))
+        XCTAssertEqual(proxy.text, "I went to the store.")
+        coordinator.handle(.delete)
+        XCTAssertEqual(proxy.text, "i went to teh store.", "backspace restores the original sentence")
+    }
+
+    func testSmartFixKeepsTrailingSpaceTypedMeanwhile() {
+        coordinator.aiAvailable = { true }
+        var pendingDeliver: (@MainActor (SmartFixPlan) -> Void)?
+        coordinator.aiSmartFix = { sentence, _, _, _, deliver in pendingDeliver = deliver
+            _ = sentence }
+        proxy.text = "i went to teh store"
+        coordinator.handle(.character("."))
+        proxy.text += " "                 // user typed a space before the model answered
+        pendingDeliver?(SmartFix.plan(original: "i went to teh store.", corrected: "I went to the store."))
+        XCTAssertEqual(proxy.text, "I went to the store. ")
+    }
+
+    func testSmartFixIsDroppedIfTheUserKeptTyping() {
+        coordinator.aiAvailable = { true }
+        var pendingDeliver: (@MainActor (SmartFixPlan) -> Void)?
+        coordinator.aiSmartFix = { _, _, _, _, deliver in pendingDeliver = deliver }
+        proxy.text = "i went to teh store"
+        coordinator.handle(.character("."))
+        proxy.text += " and then"         // new words after the sentence
+        pendingDeliver?(SmartFix.plan(original: "i went to teh store.", corrected: "I went to the store."))
+        XCTAssertEqual(proxy.text, "i went to teh store. and then")
+    }
+
+    func testNoSmartFixWhenAIUnavailableOrAutocorrectOff() {
+        var asked = false
+        coordinator.aiSmartFix = { _, _, _, _, _ in asked = true }
+        coordinator.aiAvailable = { false }
+        proxy.text = "i went to teh store"
+        coordinator.handle(.character("."))
+        XCTAssertFalse(asked)
+        coordinator.aiAvailable = { true }
+        coordinator.settings.autocorrect = .off
+        proxy.text = "i went to teh store"
+        coordinator.handle(.character("."))
+        XCTAssertFalse(asked)
+    }
 }
