@@ -12,17 +12,26 @@ settings:
     # Tests and e2e run the Debug configuration; compile it optimised so performance tests measure what users get
     # (unoptimised Swift is often 10-30x slower in tight loops like the typo scan). No debugger is used in CI.
     SWIFT_OPTIMIZATION_LEVEL: "-O"
+    # Your own reverse-domain prefix. CI's TestFlight job overrides it (repo variable OB_BUNDLE_PREFIX);
+    # bundle IDs and the App Group are derived from it.
+    OB_BUNDLE_PREFIX: com.example
 targets:
   OpenBoard:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources:
+      - App
+      - Shared
+      - path: Privacy/App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - target: OpenBoardKeyboard
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: OpenBoard
+        OBAppGroupID: group.$(OB_BUNDLE_PREFIX).openboard
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -30,10 +39,10 @@ targets:
       path: App/OpenBoard.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.example.openboard
+          - group.$(OB_BUNDLE_PREFIX).openboard
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard
+        PRODUCT_BUNDLE_IDENTIFIER: $(OB_BUNDLE_PREFIX).openboard
   OpenBoardKeyboard:
     type: app-extension
     platform: iOS
@@ -42,10 +51,13 @@ targets:
       - Shared
       - path: Resources/openboard-en.oblm
         buildPhase: resources
+      - path: Privacy/Keyboard/PrivacyInfo.xcprivacy
+        buildPhase: resources
     info:
       path: Keyboard/Info.plist
       properties:
         CFBundleDisplayName: OpenBoard
+        OBAppGroupID: group.$(OB_BUNDLE_PREFIX).openboard
         NSExtension:
           NSExtensionPointIdentifier: com.apple.keyboard-service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
@@ -57,10 +69,10 @@ targets:
       path: Keyboard/OpenBoardKeyboard.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.example.openboard
+          - group.$(OB_BUNDLE_PREFIX).openboard
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.openboard.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: $(OB_BUNDLE_PREFIX).openboard.keyboard
   OpenBoardTests:
     type: bundle.unit-test
     platform: iOS

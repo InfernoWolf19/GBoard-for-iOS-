@@ -10,7 +10,12 @@ import Foundation
 /// - So the keyboard also has its own settings panel that saves to its private container. Every save is stamped
 ///   with a time and the keyboard uses whichever copy changed most recently.
 enum SettingsStore {
-    static let appGroupID = "group.com.example.openboard"
+    /// Comes from Info.plist (OBAppGroupID = group.<your bundle prefix>.openboard) so it always matches the signed
+    /// entitlement; the fallback covers unit tests, whose host bundle has no such key.
+    static let appGroupID: String = {
+        (Bundle.main.object(forInfoDictionaryKey: "OBAppGroupID") as? String)
+            .flatMap { $0.isEmpty || $0.contains("$(") ? nil : $0 } ?? "group.com.example.openboard"
+    }()
     private static let legacyKey = "openboard.settings.v1"
     private static let envelopeKey = "openboard.settings.v2"
 
