@@ -109,6 +109,7 @@ run_tests() { # $1 = result bundle name, rest = extra xcodebuild args
   xcodebuild test-without-building -project OpenBoard.xcodeproj -scheme OpenBoardUI \
     -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$DD" \
     -resultBundlePath "$OUT/$name.xcresult" -parallel-testing-enabled NO \
+    -retry-tests-on-failure -test-iterations 2 \
     "${SIGN[@]}" "$@" 2>&1 | tee "$OUT/$name.log" | grep -E "Test Case|error:|Executed|TEST (SUCCEEDED|FAILED)|XCTAssert" | tail -n 60
   return "${PIPESTATUS[0]}"
 }

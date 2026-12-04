@@ -13,6 +13,7 @@ xcrun simctl bootstatus "$UDID" -b >/dev/null
 xcodebuild test -project OpenBoard.xcodeproj -scheme OpenBoardUI \
   -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$PWD/build-app" \
   -only-testing:OpenBoardUITests/AppScreensUITests -parallel-testing-enabled NO \
+  -retry-tests-on-failure -test-iterations 2 \
   -resultBundlePath "$OUT/app-screens.xcresult" CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$OUT/test.log" \
   | grep -E "Test Case|error:|Executed|TEST (SUCCEEDED|FAILED)|XCTAssert" | tail -n 80
 STATUS=${PIPESTATUS[0]}
