@@ -44,12 +44,12 @@ final class KeyboardEndToEndTests: KeyboardUITestCase {
         type("hello")
         let space = key("space")
         XCTAssertTrue(space.waitForExistence(timeout: 5))
-        // Two taps at a human double-space cadence (~250 ms). A zero-gap doubleTap() raced the extension's async
-        // documentContextBeforeInput on the loaded CI simulator (got "Hello  ", no period).
-        let c = space.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        c.tap()
-        Thread.sleep(forTimeInterval: 0.25)
-        c.tap()
+        // Two taps exactly 250 ms apart (a human double-space), synthesized as one event record. XCUIElement.tap()
+        // waits for the app to settle between taps, which on a loaded CI simulator can exceed the 1 s window.
+        let f = space.frame
+        let p = NSValue(cgPoint: CGPoint(x: f.midX, y: f.midY))
+        var err: NSString?
+        XCTAssertTrue(OBSynthesizeTaps([p, p], 0.25, &err), "tap synthesizer failed: \(err ?? "?")")
         assertText("Hello. ")
         type("a")
         assertText("Hello. A")

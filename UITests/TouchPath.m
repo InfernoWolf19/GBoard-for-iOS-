@@ -60,3 +60,47 @@ BOOL OBSynthesizeTouchPath(NSArray<NSValue *> *points, NSTimeInterval duration, 
     if (!ok && error) *error = [NSString stringWithFormat:@"synthesize failed: %@", err];
     return ok;
 }
+
+BOOL OBSynthesizeTaps(NSArray<NSValue *> *points, NSTimeInterval interval, NSString **error) {
+    if (points.count < 1) { if (error) *error = @"need at least 1 point"; return NO; }
+    Class pathCls = NSClassFromString(@"XCPointerEventPath");
+    Class recCls = NSClassFromString(@"XCSynthesizedEventRecord");
+    if (!pathCls || !recCls) { if (error) *error = @"XCPointerEventPath/XCSynthesizedEventRecord not found"; return NO; }
+    SEL initTouch = NSSelectorFromString(@"initForTouchAtPoint:offset:");
+    SEL liftUp = NSSelectorFromString(@"liftUpAtOffset:");
+    SEL initRec = NSSelectorFromString(@"initWithName:interfaceOrientation:");
+    id record = [recCls alloc];
+    if (![record respondsToSelector:initRec]) { if (error) *error = @"initWithName:interfaceOrientation: missing"; return NO; }
+    record = ((InitRecordFn)objc_msgSend)(record, initRec, @"openboard-taps", (NSInteger)UIInterfaceOrientationPortrait);
+    for (NSUInteger i = 0; i < points.count; i++) {
+        NSTimeInterval start = interval * (NSTimeInterval)i;
+        id path = [pathCls alloc];
+        if (![path respondsToSelector:initTouch]) { if (error) *error = @"initForTouchAtPoint:offset: missing"; return NO; }
+        path = ((InitTouchFn)objc_msgSend)(path, initTouch, points[i].CGPointValue, start);
+        ((OffsetFn)objc_msgSend)(path, liftUp, start + 0.06);
+        ((AddPathFn)objc_msgSend)(record, NSSelectorFromString(@"addPointerEventPath:"), path);
+    }
+    __block BOOL done = NO, ok = NO;
+    __block NSError *err = nil;
+    id synth = nil;
+    @try { synth = [[XCUIDevice sharedDevice] valueForKey:@"eventSynthesizer"]; } @catch (NSException *e) { synth = nil; }
+    SEL synthSel = NSSelectorFromString(@"synthesizeEvent:completion:");
+    if (synth && [synth respondsToSelector:synthSel]) {
+        ((SynthFn)objc_msgSend)(synth, synthSel, record, ^(BOOL success, NSError *e) { ok = success; err = e; done = YES; });
+    } else if ([record respondsToSelector:NSSelectorFromString(@"synthesizeWithError:")]) {
+        NSError *e = nil;
+        ok = ((SynthErrFn)objc_msgSend)(record, NSSelectorFromString(@"synthesizeWithError:"), &e);
+        err = e; done = YES;
+    } else {
+        if (error) *error = @"no synthesize entry point";
+        return NO;
+    }
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:interval * points.count + 15];
+    while (!done && [deadline timeIntervalSinceNow] > 0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    }
+    if (!done) { if (error) *error = @"synthesizer did not complete"; return NO; }
+    if (!ok && error) *error = [NSString stringWithFormat:@"synthesize failed: %@", err];
+    return ok;
+}
+
