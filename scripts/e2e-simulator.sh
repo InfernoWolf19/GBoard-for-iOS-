@@ -140,8 +140,9 @@ dump_keyboard_prefs "before enabling"
 run_tests "enable-via-settings" -only-testing:"OpenBoardUITests/EnableKeyboardViaSettingsTests" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 200
 dump_keyboard_prefs "after Settings flow"
+# The very first keyboard load on a cold, shared CI simulator has taken up to ~3 min, so the probe gets more room.
 if run_tests "probe" -only-testing:"$PROBE" \
-     -test-timeouts-enabled YES -default-test-execution-time-allowance 150 -maximum-test-execution-time-allowance 200; then
+     -test-timeouts-enabled YES -default-test-execution-time-allowance 360 -maximum-test-execution-time-allowance 420; then
   ENABLED_WITH="Settings app UI flow (General > Keyboard > Keyboards > Add New Keyboard > OpenBoard)"
 fi
 
